@@ -1,7 +1,7 @@
 // Tests for the event matcher (which function a complaint is about).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import {
-  matchEvent, detectDates, normalize, translitWord, nameKey, hindiInitials, levenshtein, shiftOf, todayIST,
+  matchEvent, detectDates, normalize, translitWord, nameKey, hindiInitials, levenshtein, shiftOf, todayIST, businessDayIST,
   type CalEvent, type Venue, type MatchDeps,
 } from '../event-calendar/index.ts'
 
@@ -225,6 +225,24 @@ describe('matchEvent', () => {
     expect(r.date).toBe('2026-11-14')
   })
 
+  it('day-only dates after midnight use the calendar day', () => {
+    const at = (said: string, z: string) => detectDates(said, normalize(said), businessDayIST(Date.parse(z)), todayIST(Date.parse(z))).cands.map((c) => c.date)
+    expect(at('18 tarikh', '2026-11-17T19:30:00Z')).toEqual(['2026-11-18'])
+    expect(at('1 tarikh', '2026-11-30T19:00:00Z')).toEqual(['2026-12-01'])
+  })
+
+  it('"kal" after midnight ranks the calendar reading (night just ended) first', async () => {
+    const none = deps({ eventsOn: vi.fn(async () => []) })
+    const r = (await matchEvent(none, 'kal ki shaadi mein khana thanda tha', null, '2026-11-17T19:30:00Z')) as Result
+    expect(r.date).toBe('2026-11-17')
+  })
+
+  it('"yesterday" after midnight ranks the calendar reading first', async () => {
+    const none = deps({ eventsOn: vi.fn(async () => []) })
+    const r = (await matchEvent(none, 'yesterday ki shaadi mein khana thanda tha', null, '2026-11-17T19:30:00Z')) as Result
+    expect(r.date).toBe('2026-11-17')
+  })
+
   it('"Ambria" alone still means Pushpanjali', async () => {
     const r = await match('Ambria mein lunch ka khana thanda tha')
     expect(r.venue!.id).toBe('v-ap')
@@ -368,5 +386,36 @@ describe('matchEvent', () => {
     const r = await match('khana thanda tha', deps({ eventsOn: vi.fn(async () => [EVENTS[2]]) }))
     expect(r.status).toBe('matched')
     expect(r.reasons).toContain('the only booking that day at any venue')
+  })
+
+  it('recorded 05:59 IST with no date said → searches the previous day only', async () => {
+    const d = deps()
+    await matchEvent(d, 'Manaktala mein khana thanda tha', null, '2026-11-18T00:29:00Z')
+    expect(d.eventsOn).toHaveBeenCalledWith('2026-11-17', ['am'])
+    expect(d.eventsOn).not.toHaveBeenCalledWith('2026-11-16', expect.anything())
+  })
+
+  it('recorded 06:00 IST searches that calendar day only', async () => {
+    const d = deps()
+    await matchEvent(d, 'Manaktala mein khana thanda tha', null, '2026-11-18T00:30:00Z')
+    expect(d.eventsOn).toHaveBeenCalledTimes(1)
+    expect(d.eventsOn).toHaveBeenCalledWith('2026-11-18', ['am'])
+  })
+
+  it('"aaj" at 00:40 IST never searches two days back', async () => {
+    const d = deps()
+    await matchEvent(d, 'Pushpanjali mein aaj dinner mein khana thanda tha', null, '2026-11-17T19:10:00Z')
+    expect(d.eventsOn).not.toHaveBeenCalledWith('2026-11-16', expect.anything())
+    expect(d.eventsOn).toHaveBeenCalledWith('2026-11-17', ['ap'])
+  })
+})
+
+describe('businessDayIST', () => {
+  it('switches at 06:00 IST', () => {
+    const day = (z: string) => businessDayIST(Date.parse(z)).toISOString().slice(0, 10)
+    expect(day('2026-11-17T18:29:00Z')).toBe('2026-11-17')
+    expect(day('2026-11-17T18:30:00Z')).toBe('2026-11-17')
+    expect(day('2026-11-18T00:29:00Z')).toBe('2026-11-17')
+    expect(day('2026-11-18T00:30:00Z')).toBe('2026-11-18')
   })
 })

@@ -12,6 +12,9 @@ const geminiUrl = (model: string) => `https://generativelanguage.googleapis.com/
 const GEMINI_TIMEOUT_MS = 25_000
 const MAX_ATTEMPTS = 12
 const MAX_ISSUES = 10
+// Events run until 4-5am: recordings 00:00-05:59 IST belong to the previous day. Mirrors src/utils/dates.ts and business_day() in SQL.
+const BUSINESS_DAY_CUTOFF_HOURS = 6
+const businessDayOf = (ts: string) => new Date(Date.parse(ts) + (5.5 - BUSINESS_DAY_CUTOFF_HOURS) * 3600_000).toISOString().slice(0, 10)
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const CRON_SECRET = Deno.env.get('CRON_SECRET') ?? ''
 
@@ -577,7 +580,7 @@ async function processSubmission(db: Db, submissionId: string, actorId: string |
         submission_id: submissionId,
         item: c.item,
         venue_id: resolveVenue(isDishWord(c.venue_mentioned, said.words) ? null : c.venue_mentioned, venues) ?? mainVenueId,
-        event_day: savedDate ?? new Date(new Date(claimed.created_at as string).getTime() + 5.5 * 3600_000).toISOString().slice(0, 10),
+        event_day: savedDate ?? businessDayOf(claimed.created_at as string),
         summary: c.summary,
         original_text: c.original_text,
       })))

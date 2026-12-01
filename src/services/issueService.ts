@@ -2,6 +2,7 @@
 import { FunctionsHttpError } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
 import type { MatchCandidate } from '../types/events'
+import { businessDayOf } from '../utils/dates'
 
 export interface FeedIssue {
   issue_id: string
@@ -61,7 +62,7 @@ export async function submissionDays(submissionId: string): Promise<{ from: stri
     supabase.from('issues').select('event_info').eq('submission_id', submissionId),
   ])
   if (!sub) return null
-  const recorded = new Date(new Date(sub.created_at as string).getTime() + 5.5 * 3600_000).toISOString().slice(0, 10)
+  const recorded = businessDayOf(sub.created_at as string)
   const matched = (sub.event_match as { status?: string } | null)?.status === 'matched' && sub.event_date
   const fallback = matched ? (sub.event_date as string) : recorded
   const days = (issues ?? []).map((i) => {

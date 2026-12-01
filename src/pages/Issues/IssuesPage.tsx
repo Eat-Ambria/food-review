@@ -14,30 +14,11 @@ import { useBarTitle } from '../../layouts/barTitle'
 import { Button } from '../../components/ui/Button'
 import { Icon } from '../../components/Icon'
 import { SHIFT_ORDER, shiftIcon } from '../../utils/categoryStyle'
-import { dayMonth, istDayOf } from '../../utils/dates'
+import { businessDayOf, businessToday, dayMonth, fullDate, istDayOf, relativeDay, shiftDay } from '../../utils/dates'
 import { personName } from '../../utils/personName'
 import { displayItem } from '../../utils/itemName'
 
 type Range = 'today' | 'yesterday' | '7d' | '30d' | 'custom'
-
-const istToday = () => {
-  const d = new Date(Date.now() + 5.5 * 3600_000)
-  return d.toISOString().slice(0, 10)
-}
-const shift = (iso: string, days: number) => {
-  const d = new Date(iso + 'T00:00:00Z')
-  d.setUTCDate(d.getUTCDate() + days)
-  return d.toISOString().slice(0, 10)
-}
-const fullDate = (iso: string) => {
-  const [y, m, d] = iso.split('-').map(Number)
-  return new Date(y, m - 1, d).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })
-}
-
-const relativeDay = (iso: string) => {
-  const t = istToday()
-  return iso === t ? 'Today' : iso === shift(t, -1) ? 'Yesterday' : null
-}
 
 interface EventGroup {
   key: string; identified: boolean; issues: FeedIssue[]
@@ -101,8 +82,8 @@ function ItemsLine({ items }: { items: ItemCount[] }) {
 
 export function IssuesPage() {
   const [range, setRange] = useState<Range>('today')
-  const [from, setFrom] = useState(istToday())
-  const [to, setTo] = useState(istToday())
+  const [from, setFrom] = useState(businessToday())
+  const [to, setTo] = useState(businessToday())
   const [venueId, setVenueId] = useState('')
   const [category, setCategory] = useState('')
   const [query, setQuery] = useState('')
@@ -127,11 +108,11 @@ export function IssuesPage() {
   const applyRange = (r: Range) => {
     setFocusId(null)
     setRange(r)
-    const t = istToday()
+    const t = businessToday()
     if (r === 'today') { setFrom(t); setTo(t) }
-    if (r === 'yesterday') { setFrom(shift(t, -1)); setTo(shift(t, -1)) }
-    if (r === '7d') { setFrom(shift(t, -6)); setTo(t) }
-    if (r === '30d') { setFrom(shift(t, -29)); setTo(t) }
+    if (r === 'yesterday') { setFrom(shiftDay(t, -1)); setTo(shiftDay(t, -1)) }
+    if (r === '7d') { setFrom(shiftDay(t, -6)); setTo(t) }
+    if (r === '30d') { setFrom(shiftDay(t, -29)); setTo(t) }
   }
 
   const [params, setParams] = useSearchParams()
@@ -181,15 +162,15 @@ export function IssuesPage() {
 
   useEffect(() => { void load() }, [load])
 
-  const dayRef = useRef(istToday())
+  const dayRef = useRef(businessToday())
   useEffect(() => {
     const tick = () => {
-      const now = istToday()
+      const now = businessToday()
       if (now !== dayRef.current && range !== 'custom') {
         const back = range === 'yesterday' ? 1 : range === '7d' ? 6 : range === '30d' ? 29 : 0
         dayRef.current = now
-        setFrom(shift(now, -back))
-        setTo(range === 'yesterday' ? shift(now, -1) : now)
+        setFrom(shiftDay(now, -back))
+        setTo(range === 'yesterday' ? shiftDay(now, -1) : now)
         return
       }
       if (document.visibilityState === 'visible') void load(true)
@@ -212,8 +193,8 @@ export function IssuesPage() {
   const groups = useMemo(() => group(filtered), [filtered])
   const filtersOn = Boolean(venueId || category || query)
   const activeFilters = [venueId, category, query].filter(Boolean).length
-  const today = istToday()
-  const rangeLabel = (r: Range) => r === 'today' ? fullDate(today) : r === 'yesterday' ? fullDate(shift(today, -1))
+  const today = businessToday()
+  const rangeLabel = (r: Range) => r === 'today' ? fullDate(today) : r === 'yesterday' ? fullDate(shiftDay(today, -1))
     : r === '7d' ? 'Last 7 days' : r === '30d' ? 'Last 30 days'
     : range !== 'custom' ? 'Custom dates…'
     : from === to ? `Custom: ${fullDate(from)}` : `${dayMonth(from)} – ${dayMonth(to)}`
@@ -317,7 +298,7 @@ export function IssuesPage() {
             <ul className="divide-y divide-line">
               {list.map((p) => (
                 <PraiseRow key={p.id} p={p} meta={[p.venue_name ?? 'Venue not identified', personName(p.recorded_by), multiDay ? fullDate(p.event_day) : null,
-                  istDayOf(p.created_at) !== p.event_day ? `Recorded ${dayMonth(istDayOf(p.created_at))}` : null,
+                  businessDayOf(p.created_at) !== p.event_day ? `Recorded ${dayMonth(istDayOf(p.created_at))}` : null,
                   new Date(p.created_at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })].filter(Boolean).join('  |  ')} />
               ))}
             </ul>

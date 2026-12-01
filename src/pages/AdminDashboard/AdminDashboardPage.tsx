@@ -16,8 +16,7 @@ import { displayItem } from '../../utils/itemName'
 import { DeleteReasonField } from '../../components/DeleteReasonField'
 import { buildDeleteReason, isValidDeleteReason, type DeleteReasonChip } from '../../utils/deleteReason'
 
-const istToday = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10)
-const minusDays = (iso: string, n: number) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - n); return d.toISOString().slice(0, 10) }
+import { businessToday, shiftDay } from '../../utils/dates'
 
 function Stat({ label, full, value, hint, tone }: { label: string; full: string; value: number | null; hint?: string; tone?: 'warn' | 'danger' }) {
   const hot = tone && value !== null && value > 0
@@ -257,8 +256,8 @@ export function AdminDashboardPage() {
     if (!quiet) setLoading(true)
     setError(null)
     try {
-      const t = istToday()
-      const [w, a, c] = await Promise.all([fetchIssues({ from: minusDays(t, 6), to: t }), fetchAttention(), lastCronRun()])
+      const t = businessToday()
+      const [w, a, c] = await Promise.all([fetchIssues({ from: shiftDay(t, -6), to: t }), fetchAttention(), lastCronRun()])
       setWeek(w)
       setAttention(a)
       setCron(c)
@@ -267,7 +266,7 @@ export function AdminDashboardPage() {
   }, [])
   useEffect(() => { void load() }, [load])
 
-  const today = istToday()
+  const today = businessToday()
   const todayRows = useMemo(() => week.filter((r) => r.event_day === today), [week, today])
   const todayCount = todayRows.length
   const events = useMemo(() => new Set(week.map((r) => r.calendar_event_id).filter(Boolean)).size, [week])

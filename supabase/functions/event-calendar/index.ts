@@ -98,6 +98,10 @@ export function todayIST(at: number = Date.now()): Date {
   const ist = new Date(at + 5.5 * 3600_000)
   return new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate()))
 }
+// Events run until 4-5am: a recording made 00:00-05:59 IST belongs to the previous day.
+// Cutoff mirrored in src/utils/dates.ts, process-issue and the business_day() SQL function.
+export const BUSINESS_DAY_CUTOFF_HOURS = 6
+export const businessDayIST = (at: number = Date.now()): Date => todayIST(at - BUSINESS_DAY_CUTOFF_HOURS * 3600_000)
 const iso = (d: Date) => d.toISOString().slice(0, 10)
 const addDays = (d: Date, n: number) => new Date(d.getTime() + n * 86400_000)
 
@@ -115,7 +119,7 @@ const WEEKDAYS: Record<string, number> = {
 const PAST = ['tha', 'thi', 'the', 'था', 'थी', 'थे', 'hua', 'hui', 'hue', 'हुआ', 'हुई', 'हुए', 'gaya', 'gayi', 'गया', 'गई', 'गयी', 'aaya', 'aayi', 'आया', 'आई', 'was', 'were', 'did', 'happened']
 const FUTURE = ['hoga', 'hogi', 'honge', 'होगा', 'होगी', 'होंगे', 'will', 'tomorrow']
 
-interface DateCand { date: string; weight: number; source: string }
+interface DateCand { date: string; weight: number; source: string; calFirst?: boolean }
 
 function resolveDayMonth(day: number, month: number, today: Date, year?: number): Date | null {
   if (day < 1 || day > 31 || month < 0 || month > 11) return null
@@ -127,13 +131,13 @@ function resolveDayMonth(day: number, month: number, today: Date, year?: number)
   return d
 }
 
-export function detectDates(raw: string, t: string, today: Date): { cands: DateCand[]; explicit: boolean } {
+export function detectDates(raw: string, t: string, today: Date, dayRef: Date = today): { cands: DateCand[]; explicit: boolean } {
   const out: DateCand[] = []
-  const add = (d: Date, weight: number, source: string) => {
+  const add = (d: Date, weight: number, source: string, calFirst = false) => {
     const k = iso(d)
     const ex = out.find((c) => c.date === k)
     if (ex) ex.weight = Math.max(ex.weight, weight)
-    else out.push({ date: k, weight, source })
+    else out.push({ date: k, weight, source, ...(calFirst ? { calFirst } : {}) })
   }
   const monthNames = Object.keys(MONTHS).sort((a, b) => b.length - a.length).join('|')
   for (const m of t.matchAll(new RegExp(` (\\d{1,2})(?:st|nd|rd|th)? (?:of )?(${monthNames})(?: (\\d{2,4}))? `, 'gu'))) {
@@ -149,10 +153,11 @@ export function detectDates(raw: string, t: string, today: Date): { cands: DateC
 
   const DAY_WORDS = 'तारीख|तारीक|तारिख|tarikh|tareekh|tareek|tarik|tarekh|date'
   const dayOnly = (day: number) => {
-    let d = resolveDayMonth(day, today.getUTCMonth(), today, today.getUTCFullYear())
+    // Day-only dates ("18 tarikh") are resolved against the calendar day, not the business day.
+    let d = resolveDayMonth(day, dayRef.getUTCMonth(), dayRef, dayRef.getUTCFullYear())
 
-    if (!d || d.getTime() > today.getTime()) {
-      d = resolveDayMonth(day, (today.getUTCMonth() + 11) % 12, today, today.getUTCMonth() === 0 ? today.getUTCFullYear() - 1 : today.getUTCFullYear())
+    if (!d || d.getTime() > dayRef.getTime()) {
+      d = resolveDayMonth(day, (dayRef.getUTCMonth() + 11) % 12, dayRef, dayRef.getUTCMonth() === 0 ? dayRef.getUTCFullYear() - 1 : dayRef.getUTCFullYear())
     }
     return d
   }
@@ -183,22 +188,22 @@ export function detectDates(raw: string, t: string, today: Date): { cands: DateC
 
   const past = PAST.filter((w) => has(t, w)).length
   const future = FUTURE.filter((w) => has(t, w)).length
-  if (has(t, 'day before yesterday')) add(addDays(today, -2), 2, '"day before yesterday"')
-  else if (has(t, 'yesterday')) add(addDays(today, -1), 2, '"yesterday"')
+  if (has(t, 'day before yesterday')) add(addDays(today, -2), 2, '"day before yesterday"', true)
+  else if (has(t, 'yesterday')) add(addDays(today, -1), 2, '"yesterday"', true)
   if (hasAny(t, ['aaj', 'aj', 'आज', 'today', 'tonight'])) add(today, 2, '"aaj"')
   if (has(t, 'tomorrow')) add(addDays(today, 1), 2, '"tomorrow"')
 
   const tensePast = past > future, tenseFuture = future > past
   if (hasAny(t, ['kal', 'kl', 'कल'])) {
-    if (!tenseFuture) add(addDays(today, -1), 1.5, tensePast ? '"kal" (past tense → yesterday)' : '"kal"')
-    if (!tensePast) add(addDays(today, 1), tenseFuture ? 1.5 : 0.5, tenseFuture ? '"kal" (future tense → tomorrow)' : '"kal"')
+    if (!tenseFuture) add(addDays(today, -1), 1.5, tensePast ? '"kal" (past tense → yesterday)' : '"kal"', true)
+    if (!tensePast) add(addDays(today, 1), tenseFuture ? 1.5 : 0.5, tenseFuture ? '"kal" (future tense → tomorrow)' : '"kal"', true)
   }
   if (hasAny(t, ['parso', 'parson', 'परसों', 'परसो'])) {
     if (!tenseFuture) add(addDays(today, -2), 1.5, '"parso"')
     if (!tensePast) add(addDays(today, 2), tenseFuture ? 1.5 : 0.5, '"parso"')
   }
   for (const [word, dow] of Object.entries(WEEKDAYS)) {
-    if (has(t, word)) add(addDays(today, -((today.getUTCDay() - dow + 7) % 7)), 2, `"${word}"`)
+    if (has(t, word)) add(addDays(today, -((today.getUTCDay() - dow + 7) % 7)), 2, `"${word}"`, true)
   }
   return { cands: out, explicit }
 }
@@ -272,7 +277,9 @@ export async function matchEvent(deps: MatchDeps, transcript: string, hintDate: 
     ...words.map(hindiInitials).filter((x): x is string => Boolean(x)),
     ...joinedInitials,
   ].filter((x) => x.length >= 2)
-  const today = todayIST(recMs)
+  const today = businessDayIST(recMs)
+  const calToday = todayIST(recMs)
+  const afterMidnight = iso(calToday) !== iso(today)
 
   const venues = deps.venues
   const subCount = new Map<string, number>()
@@ -343,17 +350,20 @@ export async function matchEvent(deps: MatchDeps, transcript: string, hintDate: 
   const searchVenueIds = (venueHits.length ? venueHits.map((h) => h.venue) : linked)
     .map((v) => v.calendar_venue_id).filter((x): x is string => Boolean(x))
 
-  const { cands, explicit } = detectDates(transcript, t, today)
+  const { cands, explicit } = detectDates(transcript, t, today, calToday)
   const dateSaid = cands.length > 0
 
-  const lateNight = new Date(recMs + 5.5 * 3600_000).getUTCHours() < 5
-  if (lateNight && dateSaid && !explicit && cands.every((c) => c.date === iso(today))) {
-    cands.push({ date: iso(addDays(today, -1)), weight: cands[0].weight, source: 'said today, recorded after midnight (last night)' })
+  if (afterMidnight && dateSaid && !explicit) {
+    // Hedge: "today"/"kal" said after midnight may mean the calendar day, so also try it at lower weight.
+    for (const c of detectDates(transcript, t, calToday, calToday).cands) {
+      if (cands.some((x) => x.date === c.date)) continue
+      // kal/weekday words: the calendar reading ranks first (as before the business-day change).
+      const weight = c.calFirst ? c.weight + 0.1 : Math.max(0.5, c.weight - 0.5)
+      cands.push({ date: c.date, weight, source: `${c.source} (calendar day, recorded after midnight)` })
+    }
   }
-  const assumed = lateNight
-    ? [{ date: iso(today), weight: 1.5, source: 'not said (today)' },
-       { date: iso(addDays(today, -1)), weight: 1.5, source: 'not said (last night, recorded after midnight)' }]
-    : [{ date: iso(today), weight: 2, source: 'not said (today, the recording day)' }]
+  const assumed = [{ date: iso(today), weight: 2,
+    source: afterMidnight ? 'not said (last night, recorded after midnight)' : 'not said (today, the recording day)' }]
 
   const hinted = hintDate ? [{ date: hintDate, weight: 2, source: 'same day as the rest of the recording' }] : null
   const dates = (dateSaid ? cands : (hinted ?? assumed)).sort((a, b) => b.weight - a.weight).slice(0, 4)
@@ -440,7 +450,7 @@ export async function matchEvent(deps: MatchDeps, transcript: string, hintDate: 
     return { ...base, status: 'no_events', event: null,
       reasons: [dateSaid
         ? 'No booking found in the Calendar for the date and venue mentioned.'
-        : `No booking found ${lateNight ? 'today or last night' : 'today'}${venueHits.length ? ' at this venue' : ''}. If it was another day, say the day (e.g. "kal").`] }
+        : `No booking found ${afterMidnight ? 'last night' : 'today'}${venueHits.length ? ' at this venue' : ''}. If it was another day, say the day (e.g. "kal").`] }
   }
   const [top, second] = scored
 

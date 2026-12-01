@@ -9,6 +9,7 @@ import { Icon } from './Icon'
 import { CategoryChip } from './CategoryChip'
 import { ItemTag } from './ItemTag'
 import { Spinner } from './ui/Spinner'
+import { businessDayOf } from '../utils/dates'
 import { personName } from '../utils/personName'
 import { DeleteReasonField } from './DeleteReasonField'
 import { buildDeleteReason, isValidDeleteReason, type DeleteReasonChip } from '../utils/deleteReason'
@@ -22,13 +23,12 @@ function Highlighted({ text, part }: { text: string; part: string | null }) {
 }
 
 const time = (iso: string) => new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
-const istDay = (iso: string) => new Date(new Date(iso).getTime() + 5.5 * 3600_000).toISOString().slice(0, 10)
 const shortDay = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' })
 const fullStamp = (iso: string) => new Date(iso).toLocaleString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
 
 function Reported({ issue }: { issue: FeedIssue }) {
   const rec = issue.recorded_at ?? issue.created_at
-  const otherDay = istDay(rec) !== issue.event_day
+  const otherDay = businessDayOf(rec) !== issue.event_day
   return (
     <span title={`Reported ${fullStamp(rec)}`} className="whitespace-nowrap tabular-nums @5xl:text-sm @5xl:text-muted">
       {otherDay && <span className="block text-[11px] font-medium text-ink/60">Recorded {shortDay(rec)}</span>}

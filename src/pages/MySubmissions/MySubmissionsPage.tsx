@@ -15,7 +15,7 @@ import { IssuesByItem } from '../../components/IssuesByItem'
 import { Icon } from '../../components/Icon'
 import { PlayRecording } from '../../components/PlayRecording'
 
-import { fullDate, istDayEnd, istDayOf, istDayStart, istToday, rangeDates, relativeDay, type RangeKey } from '../../utils/dates'
+import { businessDayEnd, businessDayOf, businessDayStart, businessToday, fullDate, rangeDates, relativeDay, type RangeKey } from '../../utils/dates'
 
 function statusBadge(s: MySubmission) {
   const n = s.issues.length
@@ -41,8 +41,8 @@ const RANGES: (readonly [RangeKey, string])[] = [
 export function MySubmissionsPage() {
   const { user } = useAuth()
   const [range, setRange] = useState<RangeKey>('today')
-  const [from, setFrom] = useState(istToday())
-  const [to, setTo] = useState(istToday())
+  const [from, setFrom] = useState(businessToday())
+  const [to, setTo] = useState(businessToday())
   const [venueId, setVenueId] = useState('')
   const [category, setCategory] = useState('')
   const [query, setQuery] = useState('')
@@ -81,7 +81,7 @@ export function MySubmissionsPage() {
     setLoading(true)
     setError(null)
     try {
-      const list = await fetchMySubmissions(user.id, istDayStart(from), istDayEnd(to))
+      const list = await fetchMySubmissions(user.id, businessDayStart(from), businessDayEnd(to))
       setItems(list)
       setSavedCopy(null)
       try { localStorage.setItem(key, JSON.stringify({ from, to, at: new Date().toISOString(), list })) } catch { }
@@ -130,7 +130,7 @@ export function MySubmissionsPage() {
   const byDay = useMemo(() => {
     const m = new Map<string, MySubmission[]>()
     for (const s of filtered) {
-      const d = istDayOf(s.created_at)
+      const d = businessDayOf(s.created_at)
       m.set(d, [...(m.get(d) ?? []), s])
     }
     return [...m.entries()].sort((a, b) => b[0].localeCompare(a[0]))
@@ -173,7 +173,7 @@ export function MySubmissionsPage() {
               <input type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} className={inputClass('md', 'mt-1')} />
             </label>
             <label className="text-xs font-semibold text-muted">To
-              <input type="date" value={to} min={from} max={istToday()} onChange={(e) => setTo(e.target.value)} className={inputClass('md', 'mt-1')} />
+              <input type="date" value={to} min={from} max={businessToday()} onChange={(e) => setTo(e.target.value)} className={inputClass('md', 'mt-1')} />
             </label>
           </div>
         )}
