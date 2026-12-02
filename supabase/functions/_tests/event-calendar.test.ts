@@ -254,26 +254,42 @@ describe('matchEvent', () => {
     expect(r.event!.calendar_event_id).toBe('e1')
   })
 
-  it('a distinctive guest name is enough without a venue', async () => {
-    const r = await match('Baweja ji ke function mein paneer kaccha tha')
+  it('"and" in a guest name like "X and Y" is not matched by the word "and"', async () => {
+    const d = deps({ eventsOn: vi.fn(async (date: string) => [
+      ...EVENTS.filter((e) => e.date === date),
+      ev({ id: 'e9', venue_id: 'am', date: TODAY, shift: 'Lunch', guest_name: 'Pradeep singh and dil bahadur singh', event_type: 'Other', event_type_other: 'Haldi' }),
+    ]) })
+    const r = await match('Today main course, our mirch ka salan is different. And secondly the Punjabi curry is very khatta.', d)
+    expect(r.status).not.toBe('matched')
+  })
+
+  it('without a venue name nothing is linked, even when a guest name is said', async () => {
+    const d = deps()
+    const r = await match('Baweja ji ke function mein paneer kaccha tha', d)
+    expect(r.status).toBe('not_enough_info')
+    expect(r.event).toBeNull()
+    expect(d.eventsOn).not.toHaveBeenCalled()
+  })
+
+  it('a distinctive guest name picks the booking at the venue said', async () => {
+    const r = await match('Manaktala mein Baweja ji ke function mein paneer kaccha tha')
     expect(r.status).toBe('matched')
     expect(r.event!.calendar_event_id).toBe('e3')
-    expect(r.venue).toBeNull()
   })
 
   it('Hindi guest name with spelled initials + function type', async () => {
-    const r = await match('एनपी सिंह के रिसेप्शन में खाना ठंडा था')
+    const r = await match('पुष्पांजलि में एनपी सिंह के रिसेप्शन में खाना ठंडा था')
     expect(r.status).toBe('matched')
     expect(r.event!.calendar_event_id).toBe('e2')
   })
 
   it('initials written apart ("N P Singh") count as one name', async () => {
-    const r = await match('N P Singh ke yahan AC band tha')
+    const r = await match('Pushpanjali mein N P Singh ke yahan AC band tha')
     expect(r.event!.calendar_event_id).toBe('e2')
   })
 
   it('a common surname alone is not enough', async () => {
-    const r = await match('Sharma ji ke yahan khana thanda tha')
+    const r = await match('Pushpanjali mein Sharma ji ke yahan khana thanda tha')
     expect(r.status).toBe('ambiguous')
   })
 
@@ -285,9 +301,9 @@ describe('matchEvent', () => {
     expect(r.reasons[0]).toMatch(/More than one booking/)
   })
 
-  it('without a venue and several bookings, asks for the venue', async () => {
+  it('without a venue, asks for the venue', async () => {
     const r = await match('khana thanda tha')
-    expect(r.status).toBe('ambiguous')
+    expect(r.status).toBe('not_enough_info')
     expect(r.reasons[0]).toMatch(/venue was not mentioned/)
   })
 
@@ -295,7 +311,7 @@ describe('matchEvent', () => {
     const d = deps()
     const r = await match('7 am ko ap log aaye, khana thanda tha', d)
     expect(r.venue).toBeNull()
-    expect(d.eventsOn).toHaveBeenCalledWith(TODAY, ['ap', 'am'])
+    expect(d.eventsOn).not.toHaveBeenCalled()
 
     const r2 = await match('AP mein dinner kharab tha')
     expect(r2.venue!.id).toBe('v-ap')
@@ -315,7 +331,7 @@ describe('matchEvent', () => {
 
   it('guest names and function words are also matched as they sound in Hindi', async () => {
 
-    expect((await match('14 तारीख को मालवीय जी के function में AC खराब था')).event!.calendar_event_id).toBe('e6')
+    expect((await match('14 तारीख को पुष्पांजलि में मालवीय जी के function में AC खराब था')).event!.calendar_event_id).toBe('e6')
 
     expect((await match('14 तारीख को पुष्पांजलि में लगन में खाना ठंडा था')).event!.calendar_event_id).toBe('e6')
     expect((await match('14 tarikh ko Pushpanjali mein shaadi mein khana thanda tha')).event!.calendar_event_id).toBe('e7')
@@ -382,10 +398,9 @@ describe('matchEvent', () => {
     expect(d.eventsOn).not.toHaveBeenCalled()
   })
 
-  it('the only booking that day is matched even with nothing specific said', async () => {
+  it('the only booking that day is not used when the venue was not said', async () => {
     const r = await match('khana thanda tha', deps({ eventsOn: vi.fn(async () => [EVENTS[2]]) }))
-    expect(r.status).toBe('matched')
-    expect(r.reasons).toContain('the only booking that day at any venue')
+    expect(r.status).toBe('not_enough_info')
   })
 
   it('recorded 05:59 IST with no date said → searches the previous day only', async () => {

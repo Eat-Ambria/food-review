@@ -232,7 +232,8 @@ const SHIFT_WORDS: Record<string, string[]> = {
   Dinner: ['dinner', 'डिनर', 'raat', 'रात', 'night'],
 }
 
-const TITLES = new Set(['mr', 'mrs', 'ms', 'miss', 'dr', 'shri', 'sri', 'smt', 'sir', 'madam', 'ji'])
+const TITLES = new Set(['mr', 'mrs', 'ms', 'miss', 'dr', 'shri', 'sri', 'smt', 'sir', 'madam', 'ji',
+  'and', 'aur', 'or', 'with', 'the', 'of', 'to', 'for', 'weds', 'wed', 'family', 'ke', 'ki', 'ka', 'se', 'son', 'daughter'].map(nameKey))
 const COMMON_SURNAMES = new Set(['singh', 'kumar', 'sharma', 'gupta', 'agarval', 'agraval', 'jain', 'verma', 'varma',
   'devi', 'kaur', 'khan', 'yadav', 'mehta', 'shah', 'arora', 'kapur', 'kapor', 'malhotra', 'chauhan', 'sethi', 'bansal', 'garg', 'mital', 'mitall', 'goyal', 'gupt'])
 
@@ -367,6 +368,15 @@ export async function matchEvent(deps: MatchDeps, transcript: string, hintDate: 
 
   const hinted = hintDate ? [{ date: hintDate, weight: 2, source: 'same day as the rest of the recording' }] : null
   const dates = (dateSaid ? cands : (hinted ?? assumed)).sort((a, b) => b.weight - a.weight).slice(0, 4)
+
+  if (!venueHits.length) {
+    return {
+      status: 'not_enough_info', event: null, date: dates[0].date,
+      date_source: dateSaid ? (explicit ? 'explicit' : 'relative') : hinted ? 'from_recording' : 'assumed_today',
+      venue: null, venue_candidates: [], candidates: [],
+      reasons: ['The venue was not mentioned. Say the venue name (e.g. Pushpanjali) so the function can be found.'],
+    }
+  }
 
   if (venueHits.length && !searchVenueIds.length) {
     return {
