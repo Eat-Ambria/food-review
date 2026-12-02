@@ -1,11 +1,28 @@
 // One good-feedback line on the Issues page; opens to show what was said and play the recording.
-import { useRef, useState, type ReactNode } from 'react'
-import { audioUrl, type Compliment } from '../services/issueService'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { audioUrl, deleteCompliment, type Compliment } from '../services/issueService'
 import { playingNow } from '../lib/singleAudio'
 import { Icon } from './Icon'
 import { Spinner } from './ui/Spinner'
+import { Button } from './ui/Button'
+import { Modal } from './ui/Modal'
+import { DeleteReasonField } from './DeleteReasonField'
+import { PRAISE_DELETE_REASONS, buildDeleteReason, isValidDeleteReason, type DeleteReasonChip } from '../utils/deleteReason'
 
-export function PraiseRow({ p, meta }: { p: Compliment; meta: ReactNode }) {
+export function PraiseRow({ p, meta, onDeleted }: { p: Compliment; meta: ReactNode; onDeleted?: () => void }) {
+  const [askDelete, setAskDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteErr, setDeleteErr] = useState<string | null>(null)
+  const [chip, setChip] = useState<DeleteReasonChip | null>(null)
+  const [note, setNote] = useState('')
+  const reason = buildDeleteReason(chip, note)
+  useEffect(() => { setChip(null); setNote(''); setDeleteErr(null) }, [askDelete])
+  const remove = async () => {
+    setDeleting(true)
+    setDeleteErr(null)
+    try { await deleteCompliment(p.id, reason); setAskDelete(false); onDeleted?.() } catch (e) { setDeleteErr((e as Error).message) }
+    setDeleting(false)
+  }
   const [open, setOpen] = useState(false)
   const [src, setSrc] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -53,8 +70,27 @@ export function PraiseRow({ p, meta }: { p: Compliment; meta: ReactNode }) {
           ) : (
             <p className="text-xs text-muted">Recording no longer available.</p>
           )}
+          {onDeleted && p.can_delete && (
+            <div className="flex justify-end">
+              <Button variant="ghost" size="sm" className="hover:bg-danger-soft! hover:text-danger!" onClick={() => setAskDelete(true)}>
+                <Icon name="trash" />Delete feedback
+              </Button>
+            </div>
+          )}
         </div>
       )}
+      <Modal open={askDelete} title="Delete this good feedback?" onClose={() => setAskDelete(false)}
+        footer={<>
+          <Button variant="secondary" onClick={() => setAskDelete(false)}>Cancel</Button>
+          <Button variant="danger" loading={deleting} disabled={!isValidDeleteReason(reason)} onClick={() => void remove()}>Delete</Button>
+        </>}>
+        <DeleteReasonField chip={chip} note={note} onChip={setChip} onNote={setNote} disabled={deleting} options={PRAISE_DELETE_REASONS} />
+        <p className="text-sm leading-relaxed text-muted">
+          {p.item && <b className="text-ink">{p.item}: </b>}{p.summary}
+        </p>
+        <p className="mt-3 text-sm leading-relaxed text-muted">It will be removed for everyone and cannot be undone. If the recording has no issues and no other good feedback, the whole recording is deleted too. The reason is saved in the deletion log.</p>
+        {deleteErr && <p className="mt-3 text-sm font-semibold text-danger">{deleteErr}</p>}
+      </Modal>
     </li>
   )
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildDeleteReason, DELETE_REASONS, isValidDeleteReason, normalizeReason } from './deleteReason'
+import { buildDeleteReason, DELETE_REASONS, isValidDeleteReason, normalizeReason, PRAISE_DELETE_REASONS } from './deleteReason'
 
 describe('deleteReason', () => {
   it('chip alone', () => expect(buildDeleteReason('Duplicate', '')).toBe('Duplicate'))
@@ -24,4 +24,9 @@ describe('deleteReason', () => {
     expect(isValidDeleteReason(r)).toBe(true)
   })
   it('offers Other', () => expect(DELETE_REASONS).toContain('Other'))
+  it('praise reasons', () => {
+    expect(PRAISE_DELETE_REASONS).toContain('Other')
+    expect(PRAISE_DELETE_REASONS).toContain('Duplicate')
+    expect(buildDeleteReason('Not good feedback', 'x y')).toBe('Not good feedback: x y')
+  })
 })

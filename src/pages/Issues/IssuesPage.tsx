@@ -299,7 +299,8 @@ export function IssuesPage() {
               {list.map((p) => (
                 <PraiseRow key={p.id} p={p} meta={[p.venue_name ?? 'Venue not identified', personName(p.recorded_by), multiDay ? fullDate(p.event_day) : null,
                   businessDayOf(p.created_at) !== p.event_day ? `Recorded ${dayMonth(istDayOf(p.created_at))}` : null,
-                  new Date(p.created_at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })].filter(Boolean).join('  |  ')} />
+                  new Date(p.created_at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })].filter(Boolean).join('  |  ')}
+                  onDeleted={() => void load(true)} />
               ))}
             </ul>
             {shown.length > 3 && (

@@ -39,7 +39,7 @@ export interface FeedIssue {
 export interface Compliment {
   id: string; submission_id: string; created_at: string; event_day: string; item: string | null; summary: string
   original_text: string | null; venue_id: string | null; venue_name: string | null; recorded_by: string | null
-  transcript?: string | null; audio_path?: string | null
+  transcript?: string | null; audio_path?: string | null; can_delete?: boolean
 }
 
 export async function fetchCompliments(from: string, to: string): Promise<Compliment[]> {
@@ -141,7 +141,7 @@ export async function lastCronRun(): Promise<JobRun | null> {
   return (data as JobRun | null) ?? null
 }
 
-async function deleteViaFunction(body: Record<string, string>): Promise<'issue' | 'recording'> {
+async function deleteViaFunction(body: Record<string, string>): Promise<'issue' | 'compliment' | 'recording'> {
   const { data, error } = await supabase.functions.invoke('process-issue', { body })
   if (error) {
     let message = 'Could not delete.'
@@ -150,15 +150,16 @@ async function deleteViaFunction(body: Record<string, string>): Promise<'issue' 
     }
     throw new Error(message)
   }
-  return data?.deleted === 'issue' ? 'issue' : 'recording'
+  return data?.deleted === 'issue' || data?.deleted === 'compliment' ? data.deleted : 'recording'
 }
 export const deleteIssue = (issueId: string, reason: string) => deleteViaFunction({ action: 'delete_issue', issue_id: issueId, reason })
+export const deleteCompliment = (complimentId: string, reason: string) => deleteViaFunction({ action: 'delete_compliment', compliment_id: complimentId, reason })
 export const deleteRecording = (submissionId: string, reason: string) => deleteViaFunction({ action: 'delete_submission', submission_id: submissionId, reason })
 
 export interface DeletionLogEntry {
-  id: number; created_at: string; action: 'delete_issue' | 'delete_submission'; deleted_what: 'issue' | 'recording'; reason: string
+  id: number; created_at: string; action: 'delete_issue' | 'delete_submission' | 'delete_compliment'; deleted_what: 'issue' | 'recording' | 'compliment'; reason: string
   actor_id: string | null; actor_name: string | null; actor_roles: string[]; actor_is_owner: boolean
-  submission_id: string | null; issue_id: string | null; category: string | null; item: string | null; summary: string | null
+  submission_id: string | null; issue_id: string | null; compliment_id?: string | null; category: string | null; item: string | null; summary: string | null
   description: string | null; venue_name: string | null; recorded_by_id: string | null; recorded_by_name: string | null
   recorded_at: string | null; transcript_snippet: string | null; had_audio: boolean; compliments_removed: number
   issues: { issue_id: string; category: string | null; item: string | null; summary: string | null; description: string | null }[]

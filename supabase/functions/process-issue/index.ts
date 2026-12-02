@@ -1016,30 +1016,32 @@ Deno.serve(async (req) => {
     return reply(origin, 200, result)
   }
 
-  if (body.action === 'delete_issue' || body.action === 'delete_submission') {
+  if (body.action === 'delete_issue' || body.action === 'delete_submission' || body.action === 'delete_compliment') {
     if (!me.id) return reply(origin, 403, { error: 'Not allowed.' })
-    const isIssue = body.action === 'delete_issue'
+    const kind = body.action === 'delete_issue' ? 'issue' : body.action === 'delete_compliment' ? 'compliment' : 'submission'
     const reason = cleanReason(body.reason)
     if (!reason) return reply(origin, 400, { error: 'Please give a reason for deleting (at least 3 letters).' })
-    const id = String((isIssue ? body.issue_id : body.submission_id) ?? '')
-    if (!UUID_RE.test(id)) return reply(origin, 400, { error: isIssue ? 'Invalid issue id.' : 'Invalid submission id.' })
-    const { data, error } = isIssue
+    const id = String((kind === 'issue' ? body.issue_id : kind === 'compliment' ? body.compliment_id : body.submission_id) ?? '')
+    if (!UUID_RE.test(id)) return reply(origin, 400, { error: kind === 'issue' ? 'Invalid issue id.' : kind === 'compliment' ? 'Invalid feedback id.' : 'Invalid submission id.' })
+    const { data, error } = kind === 'issue'
       ? await db.rpc('delete_issue_logged', { p_issue_id: id, p_actor: me.id, p_reason: reason })
-      : await db.rpc('delete_submission_logged', { p_submission_id: id, p_actor: me.id, p_reason: reason })
+      : kind === 'compliment'
+        ? await db.rpc('delete_compliment_logged', { p_compliment_id: id, p_actor: me.id, p_reason: reason })
+        : await db.rpc('delete_submission_logged', { p_submission_id: id, p_actor: me.id, p_reason: reason })
     if (error) {
       const m = error.message ?? ''
-      if (m.includes('not_allowed')) return reply(origin, 403, { error: isIssue ? 'You can only delete issues you recorded.' : 'Only an admin can delete a whole recording.' })
-      if (m.includes('not_found')) return reply(origin, 404, { error: 'This issue no longer exists.' })
+      if (m.includes('not_allowed')) return reply(origin, 403, { error: kind === 'issue' ? 'You can only delete issues you recorded.' : kind === 'compliment' ? 'You can only delete feedback you recorded.' : 'Only an admin can delete a whole recording.' })
+      if (m.includes('not_found')) return reply(origin, 404, { error: kind === 'compliment' ? 'This feedback no longer exists.' : 'This issue no longer exists.' })
       if (m.includes('reason_required')) return reply(origin, 400, { error: 'Please give a reason for deleting (at least 3 letters).' })
       console.error('delete failed', error)
-      return reply(origin, 500, { error: isIssue ? 'Could not delete the issue.' : 'Could not delete the recording.' })
+      return reply(origin, 500, { error: kind === 'issue' ? 'Could not delete the issue.' : kind === 'compliment' ? 'Could not delete the feedback.' : 'Could not delete the recording.' })
     }
-    const res = data as { deleted: 'issue' | 'recording' | 'none'; audio_path?: string | null }
+    const res = data as { deleted: 'issue' | 'compliment' | 'recording' | 'none'; audio_path?: string | null }
     if (res.audio_path) {
       const { error: rmErr } = await db.storage.from('recordings').remove([res.audio_path])
       if (rmErr) console.error('audio delete failed', rmErr)
     }
-    return reply(origin, 200, { ok: true, deleted: res.deleted === 'issue' ? 'issue' : 'recording' })
+    return reply(origin, 200, { ok: true, deleted: res.deleted === 'issue' || res.deleted === 'compliment' ? res.deleted : 'recording' })
   }
 
   return reply(origin, 400, { error: 'Unknown action.' })
