@@ -6,10 +6,12 @@ import { Icon } from './Icon'
 import { Spinner } from './ui/Spinner'
 import { Button } from './ui/Button'
 import { Modal } from './ui/Modal'
+import { EditTranscriptModal } from './EditTranscriptModal'
 import { DeleteReasonField } from './DeleteReasonField'
 import { PRAISE_DELETE_REASONS, buildDeleteReason, isValidDeleteReason, type DeleteReasonChip } from '../utils/deleteReason'
 
-export function PraiseRow({ p, meta, onDeleted }: { p: Compliment; meta: ReactNode; onDeleted?: () => void }) {
+export function PraiseRow({ p, meta, onDeleted, onEdited }: { p: Compliment; meta: ReactNode; onDeleted?: () => void; onEdited?: (submissionId: string) => void }) {
+  const [editing, setEditing] = useState(false)
   const [askDelete, setAskDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [deleteErr, setDeleteErr] = useState<string | null>(null)
@@ -53,7 +55,9 @@ export function PraiseRow({ p, meta, onDeleted }: { p: Compliment; meta: ReactNo
         <div className="fade-in space-y-3 px-4 pb-4">
           {(p.transcript || p.original_text) && (
             <div className="rounded-lg border border-line bg-surface px-3.5 py-3">
-              <p className="text-xs font-semibold text-muted">What was said</p>
+              <p className="text-xs font-semibold text-muted">What was said
+                {(p.edit_count ?? 0) > 0 && p.last_edited_at && <span className="ml-2 font-normal">Edited · {new Date(p.last_edited_at).toLocaleString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })}</span>}
+              </p>
               <p className="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed">{p.transcript ?? p.original_text}</p>
             </div>
           )}
@@ -70,14 +74,25 @@ export function PraiseRow({ p, meta, onDeleted }: { p: Compliment; meta: ReactNo
           ) : (
             <p className="text-xs text-muted">Recording no longer available.</p>
           )}
-          {onDeleted && p.can_delete && (
-            <div className="flex justify-end">
-              <Button variant="ghost" size="sm" className="hover:bg-danger-soft! hover:text-danger!" onClick={() => setAskDelete(true)}>
-                <Icon name="trash" />Delete feedback
-              </Button>
+          {((onEdited && p.can_edit && p.transcript) || (onDeleted && p.can_delete)) && (
+            <div className="flex flex-wrap justify-end gap-1">
+              {onEdited && p.can_edit && p.transcript && (
+                <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
+                  <Icon name="pencil" />Edit what was said
+                </Button>
+              )}
+              {onDeleted && p.can_delete && (
+                <Button variant="ghost" size="sm" className="hover:bg-danger-soft! hover:text-danger!" onClick={() => setAskDelete(true)}>
+                  <Icon name="trash" />Delete feedback
+                </Button>
+              )}
             </div>
           )}
         </div>
+      )}
+      {onEdited && p.can_edit && p.transcript && (
+        <EditTranscriptModal open={editing} submissionId={p.submission_id} transcript={p.transcript} editCount={p.edit_count}
+          onClose={() => setEditing(false)} onSaved={() => onEdited(p.submission_id)} />
       )}
       <Modal open={askDelete} title="Delete this good feedback?" onClose={() => setAskDelete(false)}
         footer={<>

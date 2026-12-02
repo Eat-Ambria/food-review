@@ -66,6 +66,180 @@ function reply(origin: string | null, status: number, body: unknown) {
 
 type Db = ReturnType<typeof createClient>
 
+// --- BEGIN mirror of src/utils/transcriptFix.ts ---
+export interface FixToken { s: string; k: string; start: number; end: number }
+export interface DiffPart { op: 'eq' | 'del' | 'ins'; text: string }
+export interface Suggestion { from: string; to: string; before: string; after: string }
+export interface FixRule { id: number | string; from: string; to: string; scope: 'food' | 'always' }
+export interface AppliedFix { id: number | string; from: string; to: string; count: number }
+export interface EditIssueLite { category: string; item?: string | null; summary?: string | null }
+export interface EditNotice { kind: 'none' | 'new' | 'changed'; title: string; body: string }
+
+const FIX_WORD = /[\p{L}\p{M}\p{N}‌‍]+/gu
+const fixKey = (t: string) => t.normalize('NFKC').replace(/[‌‍]/g, '').toLowerCase()
+
+function fixTokens(text: string): FixToken[] {
+  const out: FixToken[] = []
+  for (const m of text.normalize('NFC').matchAll(FIX_WORD)) {
+    out.push({ s: m[0], k: fixKey(m[0]), start: m.index!, end: m.index! + m[0].length })
+  }
+  return out
+}
+
+interface FixSeg { eq: boolean; a: FixToken[]; b: FixToken[]; aStart: number; bStart: number }
+
+function fixSegments(at: FixToken[], bt: FixToken[]): FixSeg[] {
+  const n = at.length, m = bt.length
+  const same = n === m && at.every((t, i) => t.k === bt[i].k)
+  if (same) return n ? [{ eq: true, a: at, b: bt, aStart: 0, bStart: 0 }] : []
+  if (n > 800 || m > 800) return [{ eq: false, a: at, b: bt, aStart: 0, bStart: 0 }]
+  const w = m + 1
+  const dp = new Uint16Array((n + 1) * w)
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      dp[i * w + j] = at[i].k === bt[j].k ? dp[(i + 1) * w + j + 1] + 1 : Math.max(dp[(i + 1) * w + j], dp[i * w + j + 1])
+    }
+  }
+  const segs: FixSeg[] = []
+  let i = 0, j = 0
+  let cur: FixSeg | null = null
+  const open = (eq: boolean) => {
+    if (!cur || cur.eq !== eq) { cur = { eq, a: [], b: [], aStart: i, bStart: j }; segs.push(cur) }
+    return cur
+  }
+  while (i < n || j < m) {
+    if (i < n && j < m && at[i].k === bt[j].k) {
+      const c = open(true); c.a.push(at[i]); c.b.push(bt[j]); i++; j++
+    } else if (i < n && (j >= m || dp[(i + 1) * w + j] >= dp[i * w + j + 1])) {
+      open(false).a.push(at[i]); i++
+    } else {
+      open(false).b.push(bt[j]); j++
+    }
+  }
+  return segs
+}
+
+export function wordDiff(a: string, b: string): DiffPart[] {
+  const out: DiffPart[] = []
+  for (const g of fixSegments(fixTokens(a), fixTokens(b))) {
+    if (g.eq) out.push({ op: 'eq', text: g.a.map((t) => t.s).join(' ') })
+    else {
+      if (g.a.length) out.push({ op: 'del', text: g.a.map((t) => t.s).join(' ') })
+      if (g.b.length) out.push({ op: 'ins', text: g.b.map((t) => t.s).join(' ') })
+    }
+  }
+  return out
+}
+
+const FIX_STOP = new Set(['hai', 'tha', 'the', 'a', 'and', 'ka', 'ki', 'ke', 'ko', 'se', 'mein', 'है', 'था', 'का', 'की', 'के', 'को', 'से', 'में'])
+const fixDigits = (ts: FixToken[]) => ts.every((t) => /^\p{N}+$/u.test(t.k))
+
+export function suggestCorrections(oldText: string, newText: string): Suggestion[] {
+  const at = fixTokens(oldText), bt = fixTokens(newText)
+  const segs = fixSegments(at, bt)
+  const changed = segs.reduce((n, g) => n + (g.eq ? 0 : g.a.length), 0)
+  if (at.length > 6 && changed > at.length / 2) return []
+  const out: Suggestion[] = []
+  const seen = new Set<string>()
+  const ctx = (ts: FixToken[], from: number, to: number) => ts.slice(Math.max(0, from - 5), to + 5).map((t) => t.s).join(' ')
+  for (const g of segs) {
+    if (g.eq || g.a.length < 1 || g.a.length > 3 || g.b.length < 1 || g.b.length > 3) continue
+    const from = g.a.map((t) => t.k).join(' ')
+    const to = g.b.map((t) => t.s).join(' ')
+    const toKey = g.b.map((t) => t.k).join(' ')
+    if (from === toKey) continue
+    if (fixDigits(g.a) || fixDigits(g.b)) continue
+    if (g.a.some((t) => Array.from(t.k).length < 2)) continue
+    if (from.length > 60 || to.length > 60) continue
+    if (g.a.every((t) => FIX_STOP.has(t.k)) && g.b.every((t) => FIX_STOP.has(t.k))) continue
+    const id = from + '|' + toKey
+    if (seen.has(id)) continue
+    seen.add(id)
+    out.push({ from, to, before: ctx(at, g.aStart, g.aStart + g.a.length), after: ctx(bt, g.bStart, g.bStart + g.b.length) })
+    if (out.length >= 5) break
+  }
+  return out
+}
+
+export const FOOD_WORDS: ReadonlySet<string> = new Set(['food', 'khana', 'khaana', 'खाना', 'dish', 'dishes', 'starter', 'starters', 'snack', 'snacks',
+  'counter', 'live', 'buffet', 'menu', 'plate', 'platter', 'chutney', 'sauce', 'salad', 'dessert', 'sweet', 'taste', 'swad', 'स्वाद', 'namak', 'नमक',
+  'mirch', 'मिर्च', 'spicy', 'salty', 'oily', 'thanda', 'ठंडा', 'garam', 'गरम', 'kaccha', 'कच्चा', 'baasi', 'बासी', 'stale', 'bland', 'raw',
+  'served', 'serve', 'refill', 'refilled', 'khatam', 'ख़त्म', 'खत्म'].map(fixKey))
+
+export function applyCorrections(text: string, rules: FixRule[], extraFood?: Set<string>): { text: string; applied: AppliedFix[] } {
+  if (!rules.length || !text) return { text, applied: [] }
+  const byFirst = new Map<string, { rule: FixRule; keys: string[] }[]>()
+  for (const rule of rules) {
+    const keys = fixTokens(rule.from).map((t) => t.k)
+    if (!keys.length || !rule.to) continue
+    const list = byFirst.get(keys[0]) ?? []
+    list.push({ rule, keys })
+    byFirst.set(keys[0], list)
+  }
+  for (const list of byFirst.values()) list.sort((x, y) => y.keys.length - x.keys.length)
+  const base = text.normalize('NFC')
+  const toks = fixTokens(base)
+  const isFood = (k: string) => FOOD_WORDS.has(k) || Boolean(extraFood?.has(k))
+  const counts = new Map<string, AppliedFix>()
+  let out = ''
+  let pos = 0
+  let i = 0
+  while (i < toks.length) {
+    const cands = byFirst.get(toks[i].k)
+    let hit: { rule: FixRule; keys: string[] } | null = null
+    for (const c of cands ?? []) {
+      if (i + c.keys.length > toks.length || !c.keys.every((k, n) => toks[i + n].k === k)) continue
+      if (c.rule.scope === 'food') {
+        let near = false
+        for (let n = Math.max(0, i - 8); n < Math.min(toks.length, i + c.keys.length + 8) && !near; n++) {
+          if (n >= i && n < i + c.keys.length) continue
+          if (isFood(toks[n].k)) near = true
+        }
+        if (!near) continue
+      }
+      hit = c
+      break
+    }
+    if (!hit) { i++; continue }
+    const start = toks[i].start, end = toks[i + hit.keys.length - 1].end
+    const span = base.slice(start, end)
+    let rep = hit.rule.to
+    if (span !== span.toLowerCase() && span === span.toUpperCase()) rep = rep.toUpperCase()
+    else if (span.charAt(0) !== span.charAt(0).toLowerCase()) rep = rep.charAt(0).toUpperCase() + rep.slice(1)
+    out += base.slice(pos, start) + rep
+    pos = end
+    const id = String(hit.rule.id)
+    const prev = counts.get(id)
+    if (prev) prev.count++
+    else counts.set(id, { id: hit.rule.id, from: hit.rule.from, to: hit.rule.to, count: 1 })
+    i += hit.keys.length
+  }
+  if (!counts.size) return { text, applied: [] }
+  return { text: out + base.slice(pos), applied: [...counts.values()] }
+}
+
+const issueLabel = (x: EditIssueLite) => (x.item ? `${x.category}: ${x.item}` : x.category)
+const issueKey = (x: EditIssueLite) => `${x.category}|${x.item ?? ''}`.toLowerCase()
+
+export function editNotice(oldIssues: EditIssueLite[], newIssues: EditIssueLite[]): EditNotice {
+  const none: EditNotice = { kind: 'none', title: '', body: '' }
+  if (!newIssues.length) return none
+  const oldKeys = new Set(oldIssues.map(issueKey))
+  const fresh = newIssues.map((x, i) => ({ x, i })).filter(({ x }) => !oldKeys.has(issueKey(x)))
+  if (oldIssues.length && !fresh.length) return none
+  const list = oldIssues.length ? fresh : newIssues.map((x, i) => ({ x, i }))
+  const first = list[0]
+  const was = oldIssues[first.i]
+  const body = `${issueLabel(first.x)}: ${(first.x.summary ?? '').slice(0, 120)}`
+    + (was && issueKey(was) !== issueKey(first.x) ? ` (was ${issueLabel(was)})` : '')
+    + (list.length > 1 ? ` (+${list.length - 1} more)` : '')
+  if (!oldIssues.length) {
+    return { kind: 'new', title: list.length === 1 ? 'New issue' : `${list.length} new issues`, body }
+  }
+  return { kind: 'changed', title: list.length === 1 ? 'Issue corrected' : `${list.length} issues corrected`, body }
+}
+// --- END mirror ---
+
 const SYSTEM_PROMPT = `You are an event operations issue extraction and summarization assistant for a banquet and events company in India.
 You receive a complaint transcript recorded by staff. It may be Hindi, English or Hinglish (Hindi words in Devanagari, English words in Latin).
 The company is called "Ambria" (venues like "Ambria Pushpanjali"). Speech-to-text often mishears it as "Embrya", "Embria", "Ambriya",
@@ -96,6 +270,10 @@ Rules:
 - "menu_dishes_mentioned" lists dishes from OUR MENU that were said (staff may say them a little differently, e.g. "gold coin" = "Golden Coin").
   These are FOOD or DRINKS, never venues, halls, people or objects. Use the menu name as "item", and use "Kitchen" for food
   or "Beverage" for drinks (sections like Mocktails, Shakes, Juices, Aerated Drinks, Tea, Coffee), unless the problem is clearly about something else.
+- "menu" lists our dish names. Speech-to-text often mishears food words as sound-alike ordinary words (tips for dips, source for sauce, stater for starter).
+  When such a word is used while talking about food, counters, taste, quantity or refills and it sounds like a dish in "menu" or a "meant" word in "known_mishearings",
+  treat it as that food: use the food name as "item" and "Kitchen" (or "Beverage" for drinks). Do NOT do this when the sentence is clearly about people,
+  service or money (e.g. "waiter ne tips maangi" is service). Keep "original_text" the exact transcript words.
 - "venue_mentioned": the venue name exactly as said for THIS problem (e.g. "Pushpanjali", "AM", "Manaktala"), else null. Never a dish name.
 - "location": the specific place mentioned (e.g. "Banquet Hall", "Washroom", "Amber Lawn"), else null.
 - "original_text": the exact words from the transcript that describe this issue (copy, do not translate).
@@ -414,6 +592,37 @@ async function loadDishes(db: Db): Promise<DishEntry[]> {
   return dishCache.list
 }
 
+let menuNameCache: { at: number; list: string[] } | null = null
+async function loadMenuNames(db: Db): Promise<string[]> {
+  if (menuNameCache && Date.now() - menuNameCache.at < 5 * 60_000) return menuNameCache.list
+  const { data, error } = await db.from('dishes').select('name').eq('is_active', true).order('name', { ascending: true }).limit(300)
+  if (error) return menuNameCache?.list ?? []
+  menuNameCache = { at: Date.now(), list: [...new Set((data ?? []).map((d) => String(d.name ?? '').trim()).filter(Boolean))].slice(0, 300) }
+  return menuNameCache.list
+}
+
+let rulesCache: { at: number; list: (FixRule & { from_text: string; to_text: string })[] } | null = null
+async function loadRules(db: Db): Promise<(FixRule & { from_text: string; to_text: string })[]> {
+  if (rulesCache && Date.now() - rulesCache.at < 5 * 60_000) return rulesCache.list
+  const { data, error } = await db.from('correction_rules').select('id, from_text, to_text, scope').eq('status', 'approved').limit(300)
+  if (error) return rulesCache?.list ?? []
+  rulesCache = { at: Date.now(), list: (data ?? []).map((r) => ({
+    id: r.id as number, from: r.from_text as string, to: r.to_text as string, scope: r.scope === 'always' ? 'always' as const : 'food' as const,
+    from_text: r.from_text as string, to_text: r.to_text as string })) }
+  return rulesCache.list
+}
+
+const GENERIC_DISH_WORDS = new Set(['water', 'special', 'masala', 'fried', 'fry', 'sweet', 'sauce', 'plain', 'mixed', 'mix', 'green', 'white',
+  'black', 'hot', 'cold', 'cream', 'butter', 'spicy', 'tandoori', 'paneer', 'chicken', 'style', 'fresh', 'roast', 'roasted', 'grilled',
+  'curry', 'gravy', 'platter', 'regular', 'house', 'combo', 'soup', 'salad', 'rice', 'dal', 'bread'])
+const foodTokens = (menu: DishEntry[]): Set<string> => {
+  const out = new Set<string>()
+  for (const e of menu) for (const f of e.forms) for (const w of f) {
+    if (w.length >= 5 && !GENERIC_DISH_WORDS.has(fixKey(w))) out.add(fixKey(w))
+  }
+  return out
+}
+
 type EdgeRuntimeLike = { waitUntil(p: Promise<unknown>): void }
 function inBackground(p: Promise<unknown>) {
   const rt = (globalThis as unknown as { EdgeRuntime?: EdgeRuntimeLike }).EdgeRuntime
@@ -421,7 +630,8 @@ function inBackground(p: Promise<unknown>) {
   if (rt?.waitUntil) rt.waitUntil(safe)
 }
 
-async function notifyAfterSave(db: Db, submissionId: string, issues: ExtractedIssue[]) {
+type EditCtx = { editId: number; notice: EditNotice; oldHadIssues: boolean }
+async function notifyAfterSave(db: Db, submissionId: string, issues: ExtractedIssue[], edit?: EditCtx) {
 
   let seriousKeywords: string[] = []
   const seriousIdx: number[] = []
@@ -450,8 +660,14 @@ async function notifyAfterSave(db: Db, submissionId: string, issues: ExtractedIs
   try {
 
     if (seriousKeywords.length) await queueSeriousWhatsApp(db, submissionId, seriousKeywords, seriousIdx)
-    const { error: enqErr } = await db.rpc('enqueue_new_issue_notifications', { p_submission_id: submissionId })
-    if (enqErr) throw new Error(`Queueing notifications failed: ${enqErr.message}`)
+    if (!edit?.oldHadIssues) {
+      const { error: enqErr } = await db.rpc('enqueue_new_issue_notifications', { p_submission_id: submissionId })
+      if (enqErr) throw new Error(`Queueing notifications failed: ${enqErr.message}`)
+    } else if (edit.notice.kind === 'changed') {
+      const { error: enqErr } = await db.rpc('enqueue_edit_notifications', {
+        p_submission_id: submissionId, p_edit_id: edit.editId, p_title: edit.notice.title, p_body: edit.notice.body })
+      if (enqErr) throw new Error(`Queueing notifications failed: ${enqErr.message}`)
+    }
   } catch (e) {
     await db.from('job_errors').insert({ job: 'notify', entity_type: 'submission', entity_id: submissionId, message: (e as Error).message.slice(0, 500) })
     return
@@ -466,13 +682,20 @@ async function notifyAfterSave(db: Db, submissionId: string, issues: ExtractedIs
 async function processSubmission(db: Db, submissionId: string, actorId: string | null) {
 
   const staleBefore = new Date(Date.now() - 3 * 60_000).toISOString()
-  const { data: claimed } = await db.from('submissions')
+  const claimCols = 'id, submitted_by, created_at, transcription_meta, reviewed_transcript, attempt_count, event_match, chosen_calendar_event_id, extraction, processing_error'
+  const tryClaim = (cols: string) => db.from('submissions')
     .update({ processing_status: 'processing', locked_at: new Date().toISOString() })
     .eq('id', submissionId)
     .in('processing_status', ['submitted', 'processing', 'failed', 'needs_review'])
     .or(`locked_at.is.null,locked_at.lt.${staleBefore}`)
-    .select('id, submitted_by, created_at, transcription_meta, reviewed_transcript, attempt_count, event_match, chosen_calendar_event_id, extraction, processing_error')
+    .select(cols)
     .maybeSingle()
+  let claimRes = await tryClaim(`${claimCols}, pending_edit_id`)
+  if (claimRes.error && /pending_edit_id|PGRST204|42703/i.test(`${claimRes.error.message ?? ''} ${claimRes.error.code ?? ''}`)) {
+    // Migration not applied yet: claim without the edit column so recordings keep processing.
+    claimRes = await tryClaim(claimCols)
+  }
+  const claimed = claimRes.data as (Record<string, unknown> & { attempt_count?: number; created_at?: string; pending_edit_id?: number | null }) | null
   if (!claimed) return { claimed: false }
 
   const attempt = (claimed.attempt_count ?? 0) + 1
@@ -507,6 +730,8 @@ async function processSubmission(db: Db, submissionId: string, actorId: string |
                             reasons: ['Chosen by the recorder from the bookings found for that day.'] }
       }
     }
+    const prior = claimed.event_match as Record<string, unknown> | null
+    if (match.status !== 'matched' && prior?.status === 'matched' && prior.chosen_by_admin && prior.event) match = prior
     const ev = (match.status === 'matched' ? match.event : null) as Record<string, string | null> | null
 
     const categories = cats ?? []
@@ -515,12 +740,15 @@ async function processSubmission(db: Db, submissionId: string, actorId: string |
 
     if (!GEMINI_KEY) throw new AiError('GEMINI_API_KEY secret is missing', false)
     const guestNames = [ev?.guest_name]
+    const [menuNames, rules] = await Promise.all([loadMenuNames(db), loadRules(db)])
     const payload = JSON.stringify({
       categories: categories.map((c) => ({ name: c.name, covers: c.description })),
       event_context: ev ? {
         date: ev.date, venue: ev.venue_name, area: ev.sub_venue, function: ev.function_name, shift: ev.shift,
       } : null,
       menu_dishes_mentioned: said.dishes.slice(0, 15).map((d) => ({ name: d.name, section: d.section })),
+      menu: menuNames,
+      known_mishearings: rules.slice(0, 50).map((r) => ({ heard: r.from_text, meant: r.to_text })),
       transcript: redact(claimed.reviewed_transcript, guestNames),
     })
     const earlier = claimed.extraction as { model?: string; issues?: ExtractedIssue[]; compliments?: Compliment[] } | null
@@ -626,7 +854,34 @@ async function processSubmission(db: Db, submissionId: string, actorId: string |
     }).eq('id', submissionId)
     if (upErr) throw new Error(`Saving submission failed: ${upErr.message}`)
 
-    inBackground(notifyAfterSave(db, submissionId, issues))
+    let edit: EditCtx | undefined
+    let current = true
+    const editId = claimed.pending_edit_id as number | null
+    // Calendar down: leave pending_edit_id set; the cron retry re-claims this row and finishes the edit then.
+    if (editId && !calendarDown) {
+      try {
+        const { data: fin, error: finErr } = await db.rpc('transcript_edit_finish', {
+          p_edit_id: editId, p_submission_id: submissionId, p_new_issues: issues, p_new_compliments: compliments,
+          p_notify_kind: 'none' })
+        if (finErr) throw new Error(`transcript_edit_finish failed: ${finErr.message}`)
+        const f = fin as { current?: boolean; old_issues?: EditIssueLite[] } | null
+        current = f?.current !== false
+        const oldIssues = (f?.old_issues ?? []).map((o) => ({ category: String((o as Record<string, unknown>).category ?? 'Other'),
+          item: ((o as Record<string, unknown>).item as string | null) ?? null, summary: ((o as Record<string, unknown>).summary as string | null) ?? null }))
+        const notice = editNotice(oldIssues, issues.map((i) => ({ category: i.category, item: i.item, summary: i.summary })))
+        edit = { editId, notice, oldHadIssues: oldIssues.length > 0 }
+        if (current) await db.from('transcript_edits').update({ notify_kind: notice.kind }).eq('id', editId)
+      } catch (e) {
+        // Finish failed: no notification for this edit; pending_edit_id stays set so the retry re-claims it.
+        current = false
+        console.error('transcript_edit_finish failed', e)
+        await db.from('job_errors').insert({
+          job: 'process-issue', entity_type: 'submission', entity_id: submissionId,
+          message: String((e as Error).message ?? e).slice(0, 500), details: { edit_id: editId },
+        })
+      }
+    }
+    if (current && !(editId && calendarDown)) inBackground(notifyAfterSave(db, submissionId, issues, edit))
 
     return { claimed: true, status, issues, event: match }
   } catch (e) {
@@ -937,6 +1192,8 @@ Deno.serve(async (req) => {
     const audioPath = body.audio_path ? String(body.audio_path) : null
     if (audioPath && !new RegExp(`^${me.id}/${clientId}\\.(webm|m4a|ogg|wav)$`).test(audioPath)) return reply(origin, 400, { error: 'Invalid audio path.' })
 
+    const [rules, menuRows] = await Promise.all([loadRules(db), loadDishes(db)])
+    const fixed = applyCorrections(transcript, rules, foodTokens(menuRows))
     const since = new Date(Date.now() - DUP_WINDOW_HOURS * 3600_000).toISOString()
     const [{ data: existing }, { data: recent }, { data: retention }] = await Promise.all([
       db.from('submissions').select('id, submitted_by, processing_status').eq('client_submission_id', clientId).maybeSingle(),
@@ -948,7 +1205,7 @@ Deno.serve(async (req) => {
     if (sub && sub.submitted_by !== me.id) return reply(origin, 403, { error: 'Not allowed.' })
     if (!sub && body.allow_duplicate !== true) {
 
-      const twin = (recent ?? []).find((r) => similarity(r.reviewed_transcript, transcript) >= DUP_THRESHOLD)
+      const twin = (recent ?? []).find((r) => similarity(r.reviewed_transcript, fixed.text) >= DUP_THRESHOLD)
       if (twin) {
         const { data: twinIssues } = await db.from('issues').select('category_raw, item, ai_summary').eq('submission_id', twin.id).order('issue_index')
         return reply(origin, 409, {
@@ -962,9 +1219,12 @@ Deno.serve(async (req) => {
       const { data: created, error } = await db.from('submissions').insert({
         client_submission_id: clientId,
         submitted_by: me.id,
-        reviewed_transcript: transcript,
-        raw_transcript: body.raw_transcript ? String(body.raw_transcript).slice(0, 5000) : null,
-        transcription_meta: typeof body.transcription_meta === 'object' && body.transcription_meta ? body.transcription_meta : {},
+        reviewed_transcript: fixed.text,
+        raw_transcript: (body.raw_transcript ? String(body.raw_transcript) : transcript).slice(0, 5000),
+        transcription_meta: {
+          ...(typeof body.transcription_meta === 'object' && body.transcription_meta ? body.transcription_meta as Record<string, unknown> : {}),
+          ...(fixed.applied.length ? { corrections: fixed.applied } : {}),
+        },
         audio_path: audioPath,
         audio_mime: body.audio_mime ? String(body.audio_mime).slice(0, 50) : null,
 
@@ -979,7 +1239,10 @@ Deno.serve(async (req) => {
       } else if (error || !created) {
         console.error('insert submission failed', error)
         return reply(origin, 500, { error: 'Could not save your submission. Please retry.', retryable: true })
-      } else sub = created
+      } else {
+        sub = created
+        if (fixed.applied.length) inBackground(db.rpc('correction_rules_bump_applied', { p_counts: fixed.applied.map((a) => ({ id: a.id, count: a.count })) }).then(() => { }))
+      }
     }
 
     if (sub && ['pending_assignment', 'assigned', 'needs_review'].includes(sub.processing_status)) {
@@ -1014,6 +1277,51 @@ Deno.serve(async (req) => {
     await db.from('submissions').update({ attempt_count: 0 }).eq('id', id)
     const result = await processSubmission(db, id, me.id)
     return reply(origin, 200, result)
+  }
+
+  if (body.action === 'edit_transcript') {
+    if (!me.id) return reply(origin, 403, { error: 'Not allowed.' })
+    const id = String(body.submission_id ?? '')
+    if (!UUID_RE.test(id)) return reply(origin, 400, { error: 'Invalid submission id.' })
+    const text = String(body.transcript ?? '').replace(/\r\n?/g, '\n').trim()
+    if (!text) return reply(origin, 400, { error: 'The text is empty.' })
+    if (text.length > 5000) return reply(origin, 400, { error: 'The text is too long.' })
+    const expected = typeof body.expected_transcript === 'string' ? body.expected_transcript : null
+    const note = body.note ? cleanReason(body.note) : null
+    const suggestions = expected ? suggestCorrections(expected, text) : []
+    const { data, error } = await db.rpc('edit_transcript_logged', {
+      p_submission_id: id, p_actor: me.id, p_expected: expected, p_new_text: text, p_note: note, p_suggestions: suggestions })
+    if (error) {
+      const m = error.message ?? ''
+      if (m.includes('not_allowed')) return reply(origin, 403, { error: 'You can only edit recordings you made.' })
+      if (m.includes('not_found')) return reply(origin, 404, { error: 'This recording no longer exists.' })
+      if (m.includes('unchanged')) return reply(origin, 400, { error: 'Nothing was changed.' })
+      if (m.includes('stale')) return reply(origin, 409, { error: 'This text was changed by someone else. Close and open it again.' })
+      if (m.includes('busy')) return reply(origin, 409, { error: 'This recording is being checked right now. Try again in a minute.' })
+      if (m.includes('edit_limit')) return reply(origin, 429, { error: 'This recording has been edited too many times. Ask an admin.' })
+      if (m.includes('rate_limited')) return reply(origin, 429, { error: 'You have made too many edits today.' })
+      if (m.includes('too_long')) return reply(origin, 400, { error: 'The text is too long.' })
+      if (m.includes('empty')) return reply(origin, 400, { error: 'The text is empty.' })
+      console.error('edit failed', error)
+      return reply(origin, 500, { error: 'Could not save the change.' })
+    }
+    const saved = data as { edit_id: number; previously_deleted?: number }
+    const result = await processSubmission(db, id, me.id)
+    const [{ data: issues }, { data: compliments }] = await Promise.all([
+      db.from('issues').select('category_raw, item, description, ai_summary, location, event_info, venue:venues(venue_name)').eq('submission_id', id).order('issue_index'),
+      db.from('compliments').select('item, summary, original_text').eq('submission_id', id).order('created_at'),
+    ])
+    return reply(origin, 200, {
+      ok: true,
+      edit_id: saved.edit_id,
+      status: result.claimed ? result.status : 'processing',
+      issues: issues ?? [],
+      compliments: compliments ?? [],
+      suggestions: suggestions.map(({ from, to }) => ({ from, to })),
+      previously_deleted: saved.previously_deleted ?? 0,
+      error: (result as { error?: string }).error ?? null,
+      will_retry: (result as { will_retry?: boolean }).will_retry ?? false,
+    })
   }
 
   if (body.action === 'delete_issue' || body.action === 'delete_submission' || body.action === 'delete_compliment') {

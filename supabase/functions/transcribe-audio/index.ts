@@ -11,6 +11,11 @@ const SARVAM_URL = 'https://api.sarvam.ai/speech-to-text'
 
 const USE_KEYTERMS = (Deno.env.get('SARVAM_KEYTERMS') ?? 'off').toLowerCase() === 'on'
 
+// SARVAM_HINTS: off | corrections | dishes. Words we want the speech-to-text to prefer (approved word fixes, and frequent dish names).
+const HINT_RAW = (Deno.env.get('SARVAM_HINTS') ?? 'dishes').toLowerCase()
+const HINTS = HINT_RAW === 'off' || HINT_RAW === 'corrections' ? HINT_RAW : 'dishes'
+let hintCache: { at: number; terms: string[] } | null = null
+
 const MAX_BYTES = 2_000_000
 const MAX_CHUNK_INDEX = 10
 const SARVAM_TIMEOUT_MS = 30_000
@@ -129,29 +134,49 @@ Deno.serve(async (req) => {
   }
 
   const keyterms: string[] = []
-  if (MODEL === 'saaras:v4' && USE_KEYTERMS) {
-    const [{ data: venues }, { data: aliases }] = await Promise.all([
-      db.from('venues').select('venue_name').eq('is_active', true).limit(50),
-      db.from('venue_aliases').select('alias').limit(100),
-    ])
-    for (const t of [...(venues ?? []).map((v) => v.venue_name), ...(aliases ?? []).map((a) => a.alias)]) {
+  if (MODEL === 'saaras:v4') {
+    const add = (t: unknown) => {
       const term = String(t ?? '').trim().slice(0, 64)
-      if (term && !keyterms.includes(term) && keyterms.length < 50) keyterms.push(term)
+      if (term && keyterms.length < 50 && !keyterms.some((k) => k.toLowerCase() === term.toLowerCase())) keyterms.push(term)
+    }
+    if (HINTS !== 'off') {
+      if (!hintCache || Date.now() - hintCache.at > 10 * 60_000) {
+        const { data, error } = await db.rpc('stt_hint_terms', { p_limit: 50, p_with_dishes: HINTS === 'dishes' })
+        if (error) {
+          // Cache an empty list briefly so a broken RPC is not hit (and logged) on every chunk.
+          console.error('stt_hint_terms failed', error)
+          hintCache = { at: Date.now() - 9 * 60_000, terms: [] }
+        } else hintCache ={ at: Date.now(), terms: Array.isArray(data) ? data as string[] : [] }
+      }
+      for (const t of hintCache?.terms ?? []) add(t)
+    }
+    if (USE_KEYTERMS) {
+      const [{ data: venues }, { data: aliases }] = await Promise.all([
+        db.from('venues').select('venue_name').eq('is_active', true).limit(50),
+        db.from('venue_aliases').select('alias').limit(100),
+      ])
+      for (const t of [...(venues ?? []).map((v) => v.venue_name), ...(aliases ?? []).map((a) => a.alias)]) add(t)
     }
   }
 
-  const body = new FormData()
-  body.append('file', file, `chunk-${chunkIndex}.wav`)
-  body.append('model', MODEL)
-  body.append('mode', MODE)
-  body.append('language_code', LANGUAGE)
-  if (keyterms.length) body.append('keyterms', JSON.stringify(keyterms))
+  const makeBody = (withTerms: boolean) => {
+    const form = new FormData()
+    form.append('file', file!, `chunk-${chunkIndex}.wav`)
+    form.append('model', MODEL)
+    form.append('mode', MODE)
+    form.append('language_code', LANGUAGE)
+    if (withTerms && keyterms.length) form.append('keyterms', JSON.stringify(keyterms))
+    return form
+  }
+  let sendTerms = true
+  let termsDropped = false
 
   const started = Date.now()
   let httpStatus = 0
   let payload: Record<string, unknown> = {}
   let networkError: string | null = null
-  for (let attempt = 0; attempt < 2; attempt++) {
+  let maxAttempts = 2
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const ctrl = new AbortController()
     const timer = setTimeout(() => ctrl.abort(), SARVAM_TIMEOUT_MS)
     let retryAfterMs = 0
@@ -162,7 +187,7 @@ Deno.serve(async (req) => {
       const res = await fetch(SARVAM_URL, {
         method: 'POST',
         headers: { 'api-subscription-key': SARVAM_KEY },
-        body,
+        body: makeBody(sendTerms),
         signal: ctrl.signal,
       })
       httpStatus = res.status
@@ -172,6 +197,12 @@ Deno.serve(async (req) => {
       networkError = (e as Error).name === 'AbortError' ? 'Sarvam timed out' : `Network error: ${(e as Error).message}`
     } finally {
       clearTimeout(timer)
+    }
+    if (httpStatus === 400 && sendTerms && keyterms.length) {
+      sendTerms = false
+      termsDropped = true
+      maxAttempts = 3 // dropping keyterms must not use up the only retry for a later 5xx/429
+      continue
     }
     if (networkError || !(httpStatus === 429 || httpStatus >= 500)) break
     await new Promise((r) => setTimeout(r, retryAfterMs || 1000 + Math.random() * 2000))
@@ -197,7 +228,8 @@ Deno.serve(async (req) => {
     http_status: httpStatus || null,
     latency_ms: latency,
     usage: { audio_seconds: audioSeconds, chunk_index: chunkIndex, client_submission_id: clientId,
-             mode: MODE, language: LANGUAGE, keyterms: keyterms.length },
+             mode: MODE, language: LANGUAGE, keyterms: sendTerms ? keyterms.length : 0, hint_mode: HINTS,
+             ...(termsDropped ? { keyterms_dropped: true } : {}) },
     error: ok ? null : (networkError ?? `${sarvamErr.code ?? httpStatus}: ${sarvamErr.message ?? 'unknown error'}`).slice(0, 500),
     user_id: me.id,
   }).then(() => { })

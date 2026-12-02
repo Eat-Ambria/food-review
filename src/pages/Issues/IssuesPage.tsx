@@ -141,6 +141,7 @@ export function IssuesPage() {
   const focusedRows = focusId ? rows.filter((r) => r.submission_id === focusId) : []
 
   const loadSeq = useRef(0)
+  const onEdited = () => { void load(true) }
   const load = useCallback(async (quiet = false) => {
     if (!from || !to) return
     const seq = ++loadSeq.current
@@ -300,7 +301,7 @@ export function IssuesPage() {
                 <PraiseRow key={p.id} p={p} meta={[p.venue_name ?? 'Venue not identified', personName(p.recorded_by), multiDay ? fullDate(p.event_day) : null,
                   businessDayOf(p.created_at) !== p.event_day ? `Recorded ${dayMonth(istDayOf(p.created_at))}` : null,
                   new Date(p.created_at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })].filter(Boolean).join('  |  ')}
-                  onDeleted={() => void load(true)} />
+                  onDeleted={() => void load(true)} onEdited={onEdited} />
               ))}
             </ul>
             {shown.length > 3 && (
@@ -393,7 +394,7 @@ export function IssuesPage() {
                               <div className="@container pb-1">
                                 <IssueTableHead />
                                 <ul className="divide-y divide-line">
-                                  {sortByItem(e.issues, (i) => i.item).map((i) => <IssueCard key={i.issue_id} issue={i} focused={i.submission_id === focusId} onDeleted={() => void load(true)} />)}
+                                  {sortByItem(e.issues, (i) => i.item).map((i) => <IssueCard key={i.issue_id} issue={i} focused={i.submission_id === focusId} onDeleted={() => void load(true)} onEdited={onEdited} />)}
                                 </ul>
                               </div>
                             </div>

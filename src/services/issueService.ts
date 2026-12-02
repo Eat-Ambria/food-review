@@ -34,12 +34,16 @@ export interface FeedIssue {
   recorded_by_mobile?: string | null
   recorded_at?: string | null
   can_delete?: boolean
+  can_edit?: boolean
+  edit_count?: number
+  last_edited_at?: string | null
 }
 
 export interface Compliment {
   id: string; submission_id: string; created_at: string; event_day: string; item: string | null; summary: string
   original_text: string | null; venue_id: string | null; venue_name: string | null; recorded_by: string | null
   transcript?: string | null; audio_path?: string | null; can_delete?: boolean
+  can_edit?: boolean; edit_count?: number; last_edited_at?: string | null
 }
 
 export async function fetchCompliments(from: string, to: string): Promise<Compliment[]> {
@@ -155,6 +159,28 @@ async function deleteViaFunction(body: Record<string, string>): Promise<'issue' 
 export const deleteIssue = (issueId: string, reason: string) => deleteViaFunction({ action: 'delete_issue', issue_id: issueId, reason })
 export const deleteCompliment = (complimentId: string, reason: string) => deleteViaFunction({ action: 'delete_compliment', compliment_id: complimentId, reason })
 export const deleteRecording = (submissionId: string, reason: string) => deleteViaFunction({ action: 'delete_submission', submission_id: submissionId, reason })
+
+export interface EditResult {
+  ok: boolean; edit_id: number; status: string
+  issues: { category?: string | null; category_raw?: string | null; item?: string | null; ai_summary?: string | null; summary?: string | null }[]
+  compliments: { item?: string | null; summary?: string | null }[]
+  suggestions: { from: string; to: string }[]
+  previously_deleted: number; error?: string | null; will_retry?: boolean
+}
+
+export async function editTranscript(a: { submissionId: string; expected: string; transcript: string; note?: string }): Promise<EditResult> {
+  const { data, error } = await supabase.functions.invoke('process-issue', {
+    body: { action: 'edit_transcript', submission_id: a.submissionId, expected_transcript: a.expected, transcript: a.transcript, note: a.note || undefined },
+  })
+  if (error) {
+    let message = 'Could not save the change.'
+    if (error instanceof FunctionsHttpError) {
+      try { message = (await error.context.json())?.error ?? message } catch { }
+    }
+    throw new Error(message)
+  }
+  return data as EditResult
+}
 
 export interface DeletionLogEntry {
   id: number; created_at: string; action: 'delete_issue' | 'delete_submission' | 'delete_compliment'; deleted_what: 'issue' | 'recording' | 'compliment'; reason: string

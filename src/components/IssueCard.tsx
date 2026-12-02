@@ -12,6 +12,7 @@ import { Spinner } from './ui/Spinner'
 import { businessDayOf } from '../utils/dates'
 import { personName } from '../utils/personName'
 import { DeleteReasonField } from './DeleteReasonField'
+import { EditTranscriptModal } from './EditTranscriptModal'
 import { buildDeleteReason, isValidDeleteReason, type DeleteReasonChip } from '../utils/deleteReason'
 
 export const ISSUE_COLS = '@5xl:grid @5xl:grid-cols-[8.5rem_6.5rem_10rem_minmax(0,1fr)_7.5rem_7.75rem_1.25rem] @5xl:items-center @5xl:gap-x-4'
@@ -58,8 +59,9 @@ function telLink(mobile: string | null | undefined): string | null {
   return null
 }
 
-export function IssueCard({ issue, focused = false, onDeleted }: { issue: FeedIssue; focused?: boolean; onDeleted?: () => void }) {
+export function IssueCard({ issue, focused = false, onDeleted, onEdited }: { issue: FeedIssue; focused?: boolean; onDeleted?: () => void; onEdited?: (submissionId: string) => void }) {
   const [open, setOpen] = useState(false)
+  const [editing, setEditing] = useState(false)
   const [askDelete, setAskDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [deleteErr, setDeleteErr] = useState<string | null>(null)
@@ -135,7 +137,9 @@ export function IssueCard({ issue, focused = false, onDeleted }: { issue: FeedIs
             <p className="flex items-center gap-1.5 text-xs text-muted"><Icon name="pin" className="size-3.5" />Location: <span className="font-medium text-ink">{issue.location}</span></p>
           )}
           <div className="rounded-lg border border-line bg-surface px-3.5 py-3">
-            <p className="text-xs font-semibold text-muted">What was said</p>
+            <p className="text-xs font-semibold text-muted">What was said
+              {(issue.edit_count ?? 0) > 0 && issue.last_edited_at && <span className="ml-2 font-normal">Edited · {fullStamp(issue.last_edited_at)}</span>}
+            </p>
             <p className="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed">
               <Highlighted text={issue.transcript} part={issue.original_text} />
             </p>
@@ -152,14 +156,25 @@ export function IssueCard({ issue, focused = false, onDeleted }: { issue: FeedIs
           ) : (
             <p className="text-xs text-muted">Recording no longer available (auto-deleted after the retention period).</p>
           )}
-          {onDeleted && issue.can_delete && (
-            <div className="flex justify-end">
-              <Button variant="ghost" size="sm" className="hover:bg-danger-soft! hover:text-danger!" onClick={() => setAskDelete(true)}>
-                <Icon name="trash" />Delete issue
-              </Button>
+          {((onEdited && issue.can_edit) || (onDeleted && issue.can_delete)) && (
+            <div className="flex flex-wrap justify-end gap-1">
+              {onEdited && issue.can_edit && (
+                <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
+                  <Icon name="pencil" />Edit what was said
+                </Button>
+              )}
+              {onDeleted && issue.can_delete && (
+                <Button variant="ghost" size="sm" className="hover:bg-danger-soft! hover:text-danger!" onClick={() => setAskDelete(true)}>
+                  <Icon name="trash" />Delete issue
+                </Button>
+              )}
             </div>
           )}
         </div>
+      )}
+      {onEdited && issue.can_edit && (
+        <EditTranscriptModal open={editing} submissionId={issue.submission_id} transcript={issue.transcript} editCount={issue.edit_count}
+          onClose={() => setEditing(false)} onSaved={() => onEdited(issue.submission_id)} />
       )}
       <Modal open={askDelete} title="Delete this issue?" onClose={() => setAskDelete(false)}
         footer={<>
