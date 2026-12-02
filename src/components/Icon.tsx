@@ -5,7 +5,7 @@ import {
   Clock, Download, FileAudio, FileText, Inbox, KeyRound, LayoutDashboard, LayoutGrid, Layers, List,
   Lock, LockOpen, LogOut, MapPin, Mic, Moon, Pause, Pencil, Play, Plus, RefreshCw, Search, ShieldAlert,
   Square, Sun, Sunset, Trash2, Upload, User, Users, Volume2, WifiOff, X, Sparkles, MoreHorizontal,
-  Utensils, Tag, Filter, Menu, Phone,
+  Utensils, Tag, Filter, Menu, Phone, ImagePlus, Image,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -59,6 +59,8 @@ const ICONS = {
   filter: Filter,
   menu: Menu,
   phone: Phone,
+  imagePlus: ImagePlus,
+  image: Image,
 } satisfies Record<string, LucideIcon>
 
 export type IconName = keyof typeof ICONS

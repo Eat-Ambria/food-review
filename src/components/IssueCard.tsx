@@ -13,6 +13,7 @@ import { businessDayOf } from '../utils/dates'
 import { personName } from '../utils/personName'
 import { DeleteReasonField } from './DeleteReasonField'
 import { EditTranscriptModal } from './EditTranscriptModal'
+import { SubmissionPhotos } from './SubmissionPhotos'
 import { buildDeleteReason, isValidDeleteReason, type DeleteReasonChip } from '../utils/deleteReason'
 
 export const ISSUE_COLS = '@5xl:grid @5xl:grid-cols-[8.5rem_6.5rem_10rem_minmax(0,1fr)_7.5rem_7.75rem_1.25rem] @5xl:items-center @5xl:gap-x-4'
@@ -156,6 +157,7 @@ export function IssueCard({ issue, focused = false, onDeleted, onEdited }: { iss
           ) : (
             <p className="text-xs text-muted">Recording no longer available (auto-deleted after the retention period).</p>
           )}
+          <SubmissionPhotos submissionId={issue.submission_id} />
           {((onEdited && issue.can_edit) || (onDeleted && issue.can_delete)) && (
             <div className="flex flex-wrap justify-end gap-1">
               {onEdited && issue.can_edit && (

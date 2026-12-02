@@ -3,6 +3,7 @@ const TONES: Record<string, string> = {
   'Kitchen':       'bg-orange-100 text-orange-800 ring-orange-200',
   'F&B Service':   'bg-amber-100 text-amber-800 ring-amber-200',
   'Beverage':      'bg-teal-100 text-teal-800 ring-teal-200',
+  'Fruits':        'bg-red-100 text-red-800 ring-red-200',
   'Crockery':      'bg-stone-200/80 text-stone-700 ring-stone-200',
   'Housekeeping':  'bg-sky-100 text-sky-800 ring-sky-200',
   'Maintenance':   'bg-rose-100 text-rose-800 ring-rose-200',

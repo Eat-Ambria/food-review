@@ -2,7 +2,7 @@
 import { Icon } from './Icon'
 import { displayItem } from '../utils/itemName'
 
-const FOOD = new Set(['Kitchen', 'F&B Service', 'Beverage', 'Crockery'])
+const FOOD = new Set(['Kitchen', 'F&B Service', 'Beverage', 'Fruits', 'Crockery'])
 
 export function ItemTag({ item, category, size = 'md', count, showOne = false, wrap = false, className = '' }: {
   item: string | null | undefined

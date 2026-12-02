@@ -14,6 +14,7 @@ import { CategoryChip } from '../../components/CategoryChip'
 import { IssuesByItem } from '../../components/IssuesByItem'
 import { Icon } from '../../components/Icon'
 import { PlayRecording } from '../../components/PlayRecording'
+import { SubmissionPhotos } from '../../components/SubmissionPhotos'
 
 import { businessDayEnd, businessDayOf, businessDayStart, businessToday, fullDate, rangeDates, relativeDay, type RangeKey } from '../../utils/dates'
 
@@ -303,6 +304,7 @@ export function MySubmissionsPage() {
                           <div className="fade-in border-t border-line bg-subtle py-3.5 pl-5 pr-4">
                             <p className="flex items-center gap-1.5 text-xs font-semibold text-muted"><Icon name="mic" className="size-3.5" />What you said</p>
                             <p className="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed">{s.reviewed_transcript}</p>
+                            <div className="mt-4"><SubmissionPhotos submissionId={s.id} canAdd /></div>
                           </div>
                         )}
                       </li>

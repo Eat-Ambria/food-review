@@ -245,17 +245,26 @@ You receive a complaint transcript recorded by staff. It may be Hindi, English o
 The company is called "Ambria" (venues like "Ambria Pushpanjali"). Speech-to-text often mishears it as "Embrya", "Embria", "Ambriya",
 "एम्ब्रिया" or "अम्ब्रिया": always write it as "Ambria" in English fields.
 
-Your task: find every SEPARATE operational issue in the transcript and return them as JSON.
+Your task: find the operational issues in the transcript and return them as JSON.
 
 Rules:
-- One entry per distinct problem. Do not merge separate issues. Do not split one issue into many.
-- The SAME dish or item can have SEVERAL problems: each problem is its own entry
-  (e.g. "dal makhani thandi thi aur namak zyada tha" = two entries, both with item "Dal Makhani").
-- Problems at DIFFERENT venues are always separate entries, even for the same dish.
+- Keep the whole complaint as ONE entry by default. Do NOT split it by department, by cause, or into problem and follow-up
+  (e.g. "dustbins bhare rehte hain, service ne handle nahi kiya, baar-baar push karna padta hai" = ONE entry).
+- Split ONLY when the recording names two or more DIFFERENT dishes or drinks: then one entry per dish or drink,
+  each with that dish as "item" (e.g. "dal thandi thi aur paneer mein namak zyada tha" = two entries, "Dal Makhani" and "Paneer").
+- The SAME dish with several problems stays ONE entry that mentions all of them
+  (e.g. "dal makhani thandi thi aur namak zyada tha" = one entry, item "Dal Makhani").
+- Problems at DIFFERENT venues are separate entries.
+- When there is one entry, pick the department of the main problem; the "summary" can mention the rest.
 - Never invent or assume details that are not in the transcript. If something (like location) is not said, use null.
-- "category" MUST be exactly one of the category names provided. Use "Other" if none fits.
+- "category" MUST be exactly one of the category names provided. If none fits, use the "catch_all" department.
 - Anything about a DRINK (tea, coffee, mocktail, juice, water, soft drink, ice, bar), including its taste, smell,
-  temperature, quality or something found in it, goes to "Beverage", never "Kitchen". "Kitchen" is only for food.
+  temperature, quality or something found in it, goes to "Beverage" when it is in the list, otherwise "F&B Service"; never "Kitchen".
+  "Kitchen" is only for food.
+- Anything about FRUITS (fruit counter, fruit setup or display, cut fruits, imported or Indian fruits), including how the setup looks,
+  quality, freshness or quantity, goes to "Fruits", never "Decor" or "Kitchen".
+- Food production and handling goes to "Kitchen": too much or too little food sent or made, wrong quantity, food stored back,
+  freezer or cold storage, leftovers and wastage, late food from the kitchen, even when no dish is named.
 - "description": one short, factual English sentence describing the problem.
 - "item": the MAIN thing the problem is about: the dish, drink, object, service or area. This is the most
   important field, so fill it whenever anything is named.
@@ -269,10 +278,11 @@ Rules:
     • If only a general thing is said ("khana acha nahi tha"), use the general word ("Food"). null ONLY if no thing at all is identifiable.
 - "menu_dishes_mentioned" lists dishes from OUR MENU that were said (staff may say them a little differently, e.g. "gold coin" = "Golden Coin").
   These are FOOD or DRINKS, never venues, halls, people or objects. Use the menu name as "item", and use "Kitchen" for food
-  or "Beverage" for drinks (sections like Mocktails, Shakes, Juices, Aerated Drinks, Tea, Coffee), unless the problem is clearly about something else.
+  or "Beverage" (else "F&B Service") for drinks (sections like Mocktails, Shakes, Juices, Aerated Drinks, Tea, Coffee), or "Fruits" for fruits (section Fruit Counter),
+  unless the problem is clearly about something else.
 - "menu" lists our dish names. Speech-to-text often mishears food words as sound-alike ordinary words (tips for dips, source for sauce, stater for starter).
   When such a word is used while talking about food, counters, taste, quantity or refills and it sounds like a dish in "menu" or a "meant" word in "known_mishearings",
-  treat it as that food: use the food name as "item" and "Kitchen" (or "Beverage" for drinks). Do NOT do this when the sentence is clearly about people,
+  treat it as that food: use the food name as "item" and "Kitchen" (or "Beverage", else "F&B Service", for drinks). Do NOT do this when the sentence is clearly about people,
   service or money (e.g. "waiter ne tips maangi" is service). Keep "original_text" the exact transcript words.
 - "venue_mentioned": the venue name exactly as said for THIS problem (e.g. "Pushpanjali", "AM", "Manaktala"), else null. Never a dish name.
 - "location": the specific place mentioned (e.g. "Banquet Hall", "Washroom", "Amber Lawn"), else null.
@@ -451,6 +461,8 @@ function tidyItem(raw: string): string | null {
   return t.split(' ').map((w) => (w.length <= 3 && w === w.toUpperCase()) || /[A-Z]/.test(w.slice(1)) ? w : w.charAt(0).toUpperCase() + w.slice(1)).join(' ')
 }
 
+const catchAll = (names: string[]) => names.find((n) => n === 'Other') ?? names.find((n) => n === 'F&B Service') ?? names[0] ?? 'Other'
+
 function validateIssues(text: string, categoryNames: string[]): ExtractedIssue[] {
   const cleaned = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '')
   let parsed: unknown
@@ -458,6 +470,7 @@ function validateIssues(text: string, categoryNames: string[]): ExtractedIssue[]
   const list = (parsed as { issues?: unknown }).issues
   if (!Array.isArray(list)) throw new AiError('Gemini reply had no "issues" list', true)
   const allowed = new Map(categoryNames.map((n) => [n.toLowerCase(), n]))
+  const fallback = catchAll(categoryNames)
   return list.slice(0, MAX_ISSUES).map((raw, i) => {
     const r = raw as Record<string, unknown>
     const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
@@ -466,7 +479,7 @@ function validateIssues(text: string, categoryNames: string[]): ExtractedIssue[]
     if (!description || !summary) throw new AiError(`Issue ${i + 1} is missing a description or summary`, true)
     return {
 
-      category: allowed.get(str(r.category).toLowerCase()) ?? 'Other',
+      category: allowed.get(str(r.category).toLowerCase()) ?? fallback,
       item: tidyItem(str(r.item)),
       venue_mentioned: fixBrand(str(r.venue_mentioned)).slice(0, 80) || null,
       description: fixBrand(description).slice(0, 500),
@@ -583,7 +596,7 @@ function isDishWord(said: string | null | undefined, matched: Set<string>): bool
   return w.length > 0 && w.every((x) => matched.has(x) || [...matched].some((d) => same(d, x)))
 }
 
-const SOUNDS_LIKE_AMBRIA = /^(?:[ae]m?b+e?r[iy]{1,2}[aeo]?|[ae]mbr[aeo]|एम्ब्रियो|एम्ब्रिया|अम्ब्रिया|अम्ब्रियो|एंब्रियो|एंब्रिया|अंब्रिया|अंब्रियो|एम्ब्रिओ|एंब्रिओ|एम्ब्रिय|अम्ब्रिय)$/i
+const SOUNDS_LIKE_AMBRIA = /^(?:[ae]m?b+e?r[iy]{1,2}[aeo]?|[ae]mbr[aeo]|an?dr[iy]{1,2}[ae]|एम्ब्रियो|एम्ब्रिया|अम्ब्रिया|अम्ब्रियो|एंब्रियो|एंब्रिया|अंब्रिया|अंब्रियो|एम्ब्रिओ|एंब्रिओ|एम्ब्रिय|अम्ब्रिय|एंड्रिया|अंड्रिया|एन्ड्रिया|अन्ड्रिया)$/i
 
 let venueWordCache: { at: number; words: Set<string> } | null = null
 async function loadVenueWords(db: Db): Promise<Set<string>> {
@@ -772,7 +785,7 @@ async function processSubmission(db: Db, submissionId: string, actorId: string |
     const ev = (match.status === 'matched' ? match.event : null) as Record<string, string | null> | null
 
     const categories = cats ?? []
-    if (!categories.find((c) => c.name === 'Other')) categories.push({ id: null, name: 'Other', description: 'Anything else' })
+    if (!categories.length) categories.push({ id: null, name: 'Other', description: 'Anything else' })
     const names = categories.map((c) => c.name)
 
     if (!GEMINI_KEY) throw new AiError('GEMINI_API_KEY secret is missing', false)
@@ -780,6 +793,7 @@ async function processSubmission(db: Db, submissionId: string, actorId: string |
     const [menuNames, rules] = await Promise.all([loadMenuNames(db), loadRules(db)])
     const payload = JSON.stringify({
       categories: categories.map((c) => ({ name: c.name, covers: c.description })),
+      catch_all: catchAll(names),
       event_context: ev ? {
         date: ev.date, venue: ev.venue_name, area: ev.sub_venue, function: ev.function_name, shift: ev.shift,
       } : null,
