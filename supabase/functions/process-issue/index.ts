@@ -583,6 +583,38 @@ function isDishWord(said: string | null | undefined, matched: Set<string>): bool
   return w.length > 0 && w.every((x) => matched.has(x) || [...matched].some((d) => same(d, x)))
 }
 
+const SOUNDS_LIKE_AMBRIA = /^(?:[ae]m?b+e?r[iy]{1,2}[aeo]?|[ae]mbr[aeo]|एम्ब्रियो|एम्ब्रिया|अम्ब्रिया|अम्ब्रियो|एंब्रियो|एंब्रिया|अंब्रिया|अंब्रियो|एम्ब्रिओ|एंब्रिओ|एम्ब्रिय|अम्ब्रिय)$/i
+
+let venueWordCache: { at: number; words: Set<string> } | null = null
+async function loadVenueWords(db: Db): Promise<Set<string>> {
+  if (venueWordCache && Date.now() - venueWordCache.at < 5 * 60_000) return venueWordCache.words
+  const { data, error } = await db.from('venues').select('venue_name, aliases:venue_aliases(alias)')
+  if (error) return venueWordCache?.words ?? new Set()
+  const words = new Set<string>()
+  for (const v of data ?? []) {
+    for (const n of [v.venue_name as string, ...((v.aliases as { alias: string }[] | null) ?? []).map((a) => a.alias)]) {
+      for (const w of dishWords(n ?? '')) if (w.length >= 4 && !SOUNDS_LIKE_AMBRIA.test(w)) words.add(w)
+    }
+  }
+  venueWordCache = { at: Date.now(), words }
+  return words
+}
+
+function fixVenueBrand(text: string, venueWords: Set<string>): string {
+  if (!venueWords.size) return text
+  const toks = [...text.normalize('NFKC').matchAll(WORD)].map((m) => ({ w: m[0], start: m.index!, end: m.index! + m[0].length }))
+  let out = ''
+  let pos = 0
+  const norm = text.normalize('NFKC')
+  for (let i = 0; i + 1 < toks.length; i++) {
+    const t = toks[i]
+    if (t.w.toLowerCase() === 'ambria' || !SOUNDS_LIKE_AMBRIA.test(t.w) || !venueWords.has(toks[i + 1].w.toLowerCase())) continue
+    out += norm.slice(pos, t.start) + 'Ambria'
+    pos = t.end
+  }
+  return pos ? out + norm.slice(pos) : text
+}
+
 let dishCache: { at: number; list: DishEntry[] } | null = null
 async function loadDishes(db: Db): Promise<DishEntry[]> {
   if (dishCache && Date.now() - dishCache.at < 5 * 60_000) return dishCache.list
@@ -711,6 +743,11 @@ async function processSubmission(db: Db, submissionId: string, actorId: string |
     && Date.parse(metaAt) >= createdMs - 7 * 86_400_000 ? metaAt : claimed.created_at as string
   try {
 
+    const fixedText = fixVenueBrand(claimed.reviewed_transcript as string, await loadVenueWords(db))
+    if (fixedText !== claimed.reviewed_transcript) {
+      await db.from('submissions').update({ reviewed_transcript: fixedText }).eq('id', submissionId)
+      claimed.reviewed_transcript = fixedText
+    }
     const menu = await loadDishes(db)
     const said = findDishes(claimed.reviewed_transcript, menu)
     const [matched, { data: cats }, { data: venueRows }] = await Promise.all([
@@ -1185,7 +1222,7 @@ Deno.serve(async (req) => {
   if (body.action === 'submit') {
     if (!me.roles.some((r) => r === 'recorder' || r === 'admin') || !me.id) return reply(origin, 403, { error: 'You are not allowed to submit issues.' })
     const clientId = String(body.client_submission_id ?? '')
-    const transcript = String(body.reviewed_transcript ?? '').trim()
+    const transcript = fixVenueBrand(String(body.reviewed_transcript ?? '').trim(), await loadVenueWords(db))
     if (!UUID_RE.test(clientId)) return reply(origin, 400, { error: 'Invalid submission id.' })
     if (!transcript) return reply(origin, 400, { error: 'The transcript is empty.' })
     if (transcript.length > 5000) return reply(origin, 400, { error: 'The transcript is too long.' })
