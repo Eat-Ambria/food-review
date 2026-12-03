@@ -25,16 +25,19 @@ export function Modal({ open, title, description, onClose, children, footer, siz
       else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus() }
     }
     document.addEventListener('keydown', onKey)
-    const prev = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
+    const root = document.documentElement
+    const prev = root.style.overflow
+    const y = window.scrollY
+    root.style.overflow = 'hidden'
 
-    requestAnimationFrame(() => { if (!boxRef.current?.contains(document.activeElement)) boxRef.current?.focus() })
+    requestAnimationFrame(() => { if (!boxRef.current?.contains(document.activeElement)) boxRef.current?.focus({ preventScroll: true }) })
     return () => {
       document.removeEventListener('keydown', onKey)
-      document.body.style.overflow = prev
+      root.style.overflow = prev
+      if (window.scrollY !== y) window.scrollTo(0, y)
       const opener = openerRef.current
       openerRef.current = null
-      opener?.focus?.()
+      opener?.focus?.({ preventScroll: true })
     }
   }, [open])
 
