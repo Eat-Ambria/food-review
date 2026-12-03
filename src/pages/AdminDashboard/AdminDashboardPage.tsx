@@ -1,7 +1,7 @@
 // Admin dashboard: today's issues by venue, key numbers, issues by venue and department, and recordings that need attention.
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { deleteRecording, fetchAttention, fetchIssues, lastCronRun, retryProcessing, type AttentionItem, type FeedIssue, type JobRun } from '../../services/issueService'
+import { deleteRecording, fetchAttention, fetchIssues, retryProcessing, type AttentionItem, type FeedIssue } from '../../services/issueService'
 import { Button, buttonClass } from '../../components/ui/Button'
 import { Alert, Card, EmptyState, ListSkeleton, PageHeader, SectionHeader, Skeleton } from '../../components/ui/Layout'
 import { Toast, useToast } from '../../components/ui/Toast'
@@ -17,6 +17,7 @@ import { DeleteReasonField } from '../../components/DeleteReasonField'
 import { buildDeleteReason, isValidDeleteReason, type DeleteReasonChip } from '../../utils/deleteReason'
 
 import { businessToday, shiftDay } from '../../utils/dates'
+import { DishIssues } from './DishIssues'
 
 function Stat({ label, full, value, hint, tone }: { label: string; full: string; value: number | null; hint?: string; tone?: 'warn' | 'danger' }) {
   const hot = tone && value !== null && value > 0
@@ -250,17 +251,15 @@ export function AdminDashboardPage() {
   const delReason = buildDeleteReason(chip, note)
   useEffect(() => { setChip(null); setNote('') }, [askDelete])
   const [toast, showToast, hideToast] = useToast()
-  const [cron, setCron] = useState<JobRun | null | undefined>(undefined)
 
   const load = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true)
     setError(null)
     try {
       const t = businessToday()
-      const [w, a, c] = await Promise.all([fetchIssues({ from: shiftDay(t, -6), to: t }), fetchAttention(), lastCronRun()])
+      const [w, a] = await Promise.all([fetchIssues({ from: shiftDay(t, -6), to: t }), fetchAttention()])
       setWeek(w)
       setAttention(a)
-      setCron(c)
     } catch (e) { setError((e as Error).message) }
     if (!quiet) setLoading(false)
   }, [])
@@ -280,25 +279,12 @@ export function AdminDashboardPage() {
     setBusyId(null)
   }
 
-  const cronLine = (() => {
-    if (cron === undefined) return null
-    const mins = cron ? Math.round((Date.now() - new Date(cron.started_at).getTime()) / 60_000) : null
-    const healthy = cron && cron.ok !== false && mins !== null && mins <= 15
-    return (
-      <span className="inline-flex items-center gap-2">
-        <span className={`size-2 rounded-full ${healthy ? 'bg-ok' : 'bg-warn'}`} aria-hidden="true" />
-        {cron
-          ? <>Background job ran {mins === 0 ? 'just now' : `${mins} min ago`}{cron.ok === false ? ' (had an error)' : ''}{!healthy && mins !== null && mins > 15 ? '. Not running? Check Supabase Cron.' : ''}</>
-          : <>Background job has not run yet (set up Supabase Cron, migration 14).</>}
-      </span>
-    )
-  })()
-
   return (
     <div className="mx-auto max-w-6xl">
-      <PageHeader title="Dashboard" description={cronLine ?? 'Last 7 days'}
+      <PageHeader title="Dashboard" description="Last 7 days"
         actions={<>
-          <Button variant="secondary" onClick={() => void load()} disabled={loading}><Icon name="refresh" className={loading ? 'animate-spin' : ''} />Refresh</Button>
+          <Button variant="secondary" onClick={() => void load()} disabled={loading} aria-label="Refresh"><Icon name="refresh" className={loading ? 'animate-spin' : ''} /><span className="max-sm:hidden">Refresh</span></Button>
+          <DishIssues />
           <Link to="/issues" className={buttonClass('primary')}><Icon name="list" className="size-4" />All issues</Link>
         </>} />
 

@@ -137,14 +137,6 @@ export async function fetchAttention(): Promise<AttentionItem[]> {
   return (data ?? []) as AttentionItem[]
 }
 
-export interface JobRun { started_at: string; finished_at: string | null; ok: boolean | null; stats: Record<string, unknown> }
-
-export async function lastCronRun(): Promise<JobRun | null> {
-  const { data } = await supabase.from('job_runs').select('started_at, finished_at, ok, stats')
-    .eq('job', 'issue-desk-cron').order('started_at', { ascending: false }).limit(1).maybeSingle()
-  return (data as JobRun | null) ?? null
-}
-
 async function deleteViaFunction(body: Record<string, string>): Promise<'issue' | 'compliment' | 'recording'> {
   const { data, error } = await supabase.functions.invoke('process-issue', { body })
   if (error) {
