@@ -264,6 +264,12 @@ export function AdminDashboardPage() {
     if (!quiet) setLoading(false)
   }, [])
   useEffect(() => { void load() }, [load])
+  useEffect(() => {
+    const tick = () => { if (document.visibilityState === 'visible') void load(true) }
+    const id = window.setInterval(tick, 60_000)
+    document.addEventListener('visibilitychange', tick)
+    return () => { window.clearInterval(id); document.removeEventListener('visibilitychange', tick) }
+  }, [load])
 
   const today = businessToday()
   const todayRows = useMemo(() => week.filter((r) => r.event_day === today), [week, today])

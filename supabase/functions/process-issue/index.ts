@@ -518,6 +518,7 @@ async function matchEvent(transcript: string, hintDate: string | null = null, re
 
 const NON_WORD = /[^\p{L}\p{M}\p{N}]+/gu
 const norm = (t: string) => t.normalize('NFKC').toLowerCase().replace(NON_WORD, ' ').trim()
+const BRAND_WORDS = new Set(['ambria', 'embrya', 'embria', 'ambriya', 'andria'])
 type VenueRow = { id: string; venue_name: string; aliases: { alias: string }[] }
 function resolveVenue(said: string | null, venues: VenueRow[]): string | null {
   if (!said) return null
@@ -527,11 +528,7 @@ function resolveVenue(said: string | null, venues: VenueRow[]): string | null {
   const exact = venues.filter((v) => names(v).includes(n))
   if (exact.length === 1) return exact[0].id
 
-  const brand = new Set(['ambria', 'embrya', 'embria', 'ambriya'])
-  const hit = (v: VenueRow, skipBrand: boolean) => names(v).some((x) => x.length >= 4 && !(skipBrand && brand.has(x)) && (' ' + n + ' ').includes(' ' + x + ' '))
-  const partial = venues.filter((v) => hit(v, false))
-  if (partial.length === 1) return partial[0].id
-  const specific = venues.filter((v) => hit(v, true))
+  const specific = venues.filter((v) => names(v).some((x) => x.length >= 4 && !BRAND_WORDS.has(x) && (' ' + n + ' ').includes(' ' + x + ' ')))
   return specific.length === 1 ? specific[0].id : null
 }
 
@@ -822,13 +819,17 @@ async function processSubmission(db: Db, submissionId: string, actorId: string |
       await Promise.all(issues.map(async (it) => {
         const venueSaid = isDishWord(it.venue_mentioned, said.words) ? null : it.venue_mentioned
         const place = resolveVenue(venueSaid, venues)
-        if (!place || place === mainVenueId) {
-          return { venue_id: place ?? mainVenueId, event: ev, match_status: String(match.status ?? 'unknown') }
+        if (place === mainVenueId || (!place && !venueSaid)) {
+          return { venue_id: mainVenueId, event: ev, match_status: String(match.status ?? 'unknown') }
         }
 
-        const m = await matchEvent((venueSaid ?? '') + ' ' + findDishes(it.original_text, menu).stripped, mainDate, recordedAt)
+        const m = await matchEvent(venueSaid + ' ' + findDishes(it.original_text, menu).stripped, mainDate, recordedAt)
+        if (!place && (!m || m.status === 'calendar_error' || m.status === 'calendar_paused')) {
+          return { venue_id: mainVenueId, event: ev, match_status: String(match.status ?? 'unknown') }
+        }
         const e = (m?.status === 'matched' ? m.event : null) as Record<string, unknown> | null
-        return { venue_id: place, event: e, match_status: String(m?.status ?? 'unknown') }
+        const found = place ?? (e?.venue_id as string | undefined) ?? (m?.venue as { id?: string } | null)?.id ?? null
+        return { venue_id: found, event: e, match_status: String(m?.status ?? 'unknown') }
       }))
 
     const catId = new Map(categories.map((c) => [c.name, c.id]))

@@ -1,5 +1,5 @@
 // Shows a recorder the complaints they sent and the issues found, with filters.
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../contexts/AuthContext'
 import { fetchMySubmissions, listCategories, type MySubmission } from '../../services/issueService'
@@ -76,21 +76,31 @@ export function MySubmissionsPage() {
   const [online, setOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine)
   const [savedCopy, setSavedCopy] = useState<string | null>(null)
 
+  const loadSeq = useRef(0)
+  const [shownRange, setShownRangeState] = useState<string | null>(null)
+  const shownRef = useRef<string | null>(null)
+  const setShownRange = (r: string | null) => { shownRef.current = r; setShownRangeState(r) }
   const load = useCallback(async () => {
     if (!user) return
     const key = `my-submissions:${user.id}`
+    const range = `${from}|${to}`
+    const seq = ++loadSeq.current
     setLoading(true)
     setError(null)
     try {
       const list = await fetchMySubmissions(user.id, businessDayStart(from), businessDayEnd(to))
+      if (seq !== loadSeq.current) return
       setItems(list)
+      setShownRange(range)
       setSavedCopy(null)
       try { localStorage.setItem(key, JSON.stringify({ from, to, at: new Date().toISOString(), list })) } catch { }
     } catch (e) {
+      if (seq !== loadSeq.current) return
       let saved: { from: string; to: string; at: string; list: MySubmission[] } | null = null
       try { saved = JSON.parse(localStorage.getItem(key) ?? 'null') } catch { }
-      if (saved && saved.from === from && saved.to === to) { setItems(saved.list); setSavedCopy(saved.at) }
-      else setError(navigator.onLine ? (e as Error).message : 'You are offline. Your list will load when the internet is back.')
+      if (saved && saved.from === from && saved.to === to) { setItems(saved.list); setSavedCopy(saved.at); setShownRange(range) }
+      else if (shownRef.current !== range) { setItems([]); setError(navigator.onLine ? (e as Error).message : 'You are offline. Your list will load when the internet is back.') }
+      else setError(navigator.onLine ? (e as Error).message : 'You are offline. Showing the list from before.')
     }
     setLoading(false)
   }, [user, from, to])
@@ -143,7 +153,7 @@ export function MySubmissionsPage() {
   return (
     <div className="mx-auto max-w-6xl">
       <PageHeader title="My submissions"
-        description={loading ? 'Loading…' : <>
+        description={loading && shownRange !== `${from}|${to}` ? 'Loading…' : <>
           <b className="font-semibold text-ink">{filtered.length}</b> submission{filtered.length === 1 ? '' : 's'},{' '}
           <b className="font-semibold text-ink">{issueCount}</b> issue{issueCount === 1 ? '' : 's'} found
         </>}
@@ -231,7 +241,7 @@ export function MySubmissionsPage() {
       )}
 
       <div className="mt-6">
-        {loading ? (
+        {loading && shownRange !== `${from}|${to}` ? (
           <div className="space-y-3">
             {[0, 1, 2].map((i) => (
               <Card key={i} className="space-y-3 p-4">

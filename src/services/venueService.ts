@@ -57,21 +57,19 @@ export async function importFromCalendar(categories: CalendarCategory[]): Promis
 
     const match = existing.find((v) => v.calendar_venue_id === c.venue_id)
       ?? existing.find((v) => !v.calendar_venue_id && v.venue_name.trim().toLowerCase() === c.name.trim().toLowerCase())
-    let venueId: string
     if (match) {
       const { error } = await supabase.from('venues').update({ sub_venues: subs, calendar_venue_id: c.venue_id }).eq('id', match.id)
       if (error) throw new Error(`Could not update ${c.name}. ${error.message}`)
-      venueId = match.id
       updated++
+      if (!match.calendar_venue_id) for (const a of defaultAliases(c)) await addAlias(match.id, a)
     } else {
       const { data, error } = await supabase.from('venues')
         .insert({ venue_name: c.name, calendar_venue_id: c.venue_id, sub_venues: subs, sort_order: i })
         .select('id').single()
       if (error) throw new Error(`Could not create ${c.name}. ${error.message}`)
-      venueId = data.id
       created++
+      for (const a of defaultAliases(c)) await addAlias(data.id, a)
     }
-    for (const a of defaultAliases(c)) await addAlias(venueId, a)
   }
   return { created, updated }
 }

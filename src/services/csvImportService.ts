@@ -124,9 +124,13 @@ export function departmentsIn(parsed: ParseResult): { name: string; count: numbe
   const counts = new Map<string, number>()
   for (const r of parsed.rows) {
     const d = r.department?.trim()
-    if (d) counts.set(d, (counts.get(d) ?? 0) + 1)
+    counts.set(d ?? '', (counts.get(d ?? '') ?? 0) + 1)
   }
-  return [...counts].map(([name, count]) => ({ name, count })).sort((a, b) => a.name.localeCompare(b.name))
+  const blank = counts.get('')
+  counts.delete('')
+  if (!counts.size) return []
+  const named = [...counts].map(([name, count]) => ({ name, count })).sort((a, b) => a.name.localeCompare(b.name))
+  return blank ? [...named, { name: '', count: blank }] : named
 }
 
 export const fileHasStatus = (parsed: ParseResult) => parsed.rows.some((r) => r.status?.trim())

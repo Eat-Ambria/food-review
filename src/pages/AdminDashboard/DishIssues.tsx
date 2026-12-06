@@ -32,6 +32,10 @@ export function DishIssues() {
     setRange(r)
     if (r !== 'custom') { const d = rangeDates(r); setFrom(d.from); setTo(d.to) }
   }
+  const openPopup = () => {
+    if (range !== 'custom') { const d = rangeDates(range); setFrom(d.from); setTo(d.to) }
+    setShown(true)
+  }
 
   useEffect(() => {
     if (!shown || !from || !to) return
@@ -41,7 +45,7 @@ export function DishIssues() {
     setError(null)
     fetchIssues({ from: lo, to: hi })
       .then((r) => { if (!gone) setRows(r) })
-      .catch((e) => { if (!gone) setError((e as Error).message) })
+      .catch((e) => { if (!gone) { setRows([]); setError((e as Error).message) } })
       .finally(() => { if (!gone) setLoading(false) })
     return () => { gone = true }
   }, [shown, from, to])
@@ -73,7 +77,7 @@ export function DishIssues() {
 
   return (
     <>
-      <Button variant="secondary" onClick={() => setShown(true)}>
+      <Button variant="secondary" onClick={openPopup}>
         <Icon name="utensils" className="size-4" /><span className="sm:hidden">Dishes</span><span className="max-sm:hidden">Dish problems</span>
       </Button>
 
@@ -90,10 +94,10 @@ export function DishIssues() {
           {range === 'custom' && (
             <div className="mt-2 grid grid-cols-2 gap-2 sm:flex">
               <label className="text-xs font-semibold text-muted sm:flex sm:items-center sm:gap-2">From
-                <input type="date" value={from} max={today} onChange={(e) => setFrom(e.target.value)} className={inputClass('md', 'mt-1 sm:mt-0 sm:w-40')} />
+                <input type="date" value={from} max={today} onChange={(e) => { if (e.target.value) setFrom(e.target.value) }} className={inputClass('md', 'mt-1 sm:mt-0 sm:w-40')} />
               </label>
               <label className="text-xs font-semibold text-muted sm:flex sm:items-center sm:gap-2">To
-                <input type="date" value={to} max={today} onChange={(e) => setTo(e.target.value)} className={inputClass('md', 'mt-1 sm:mt-0 sm:w-40')} />
+                <input type="date" value={to} max={today} onChange={(e) => { if (e.target.value) setTo(e.target.value) }} className={inputClass('md', 'mt-1 sm:mt-0 sm:w-40')} />
               </label>
             </div>
           )}

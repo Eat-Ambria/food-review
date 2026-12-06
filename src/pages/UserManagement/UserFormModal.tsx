@@ -61,8 +61,8 @@ export function UserFormModal({ open, user, existingUsernames, onClose, onSaved 
     setError(null)
     const uname = username.trim().toLowerCase().replace(/\s+/g, ' ')
     if (!name.trim()) { setError('Name is required.'); return }
-    if (!/^[a-z0-9]+(\.[a-z0-9]+)*$/.test(uname)) {
-      setError('Username can only use lowercase letters, numbers and dots (e.g. rahul.sharma).'); return
+    if (!/^[a-z0-9]+([ .][a-z0-9]+)*$/.test(uname)) {
+      setError('Username can only use small letters, numbers, and single spaces or dots between them (e.g. rahul sharma).'); return
     }
     if (roles.length === 0) { setError('Choose at least one role.'); return }
     setBusy(true)
@@ -91,8 +91,8 @@ export function UserFormModal({ open, user, existingUsernames, onClose, onSaved 
       <form id="user-form" onSubmit={submit} className="space-y-5" noValidate>
         <TextField label="Full name" value={name} onChange={(e) => onNameChange(e.target.value)} autoFocus maxLength={120} />
         <TextField label="Username" value={username} autoCapitalize="none" spellCheck={false} maxLength={64}
-          onChange={(e) => { setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9 ]/g, '').replace(/^ +/, '').replace(/ {2,}/g, ' ')); setUsernameTouched(true) }}
-          hint="Used to sign in. Small letters, numbers and spaces. Staff can also sign in with just their first name." />
+          onChange={(e) => { setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9 .]/g, '').replace(/^[ .]+/, '').replace(/([ .])[ .]+/g, '$1')); setUsernameTouched(true) }}
+          hint="Used to sign in. Small letters, numbers, spaces and dots. Staff can also sign in with just their first name." />
         <fieldset>
           <legend className="mb-1.5 block text-sm font-semibold">Roles <span className="font-normal text-muted">(one or more)</span></legend>
           <div className="space-y-2">

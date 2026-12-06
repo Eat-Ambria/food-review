@@ -239,7 +239,7 @@ export function ImportUsersPage() {
           <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
             {departments.map((d) => (
               <ChoiceRow key={d.name} checked={selectedDepts.has(d.name)} onChange={() => toggleDept(d.name)}
-                title={<span className="font-medium">{d.name}</span>}
+                title={<span className="font-medium">{d.name || '(No department)'}</span>}
                 trailing={<span className="text-xs font-semibold tabular-nums text-muted">{d.count}</span>} />
             ))}
           </div>

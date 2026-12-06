@@ -157,7 +157,9 @@ export function IssuesPage() {
       setRows(issues)
       setPraise(good)
       setUpdatedAt(new Date())
-    } catch (e) { if (seq === loadSeq.current) setError((e as Error).message) }
+    } catch (e) {
+      if (seq === loadSeq.current) { if (!quiet) { setRows([]); setPraise([]) } setError((e as Error).message) }
+    }
     if (seq === loadSeq.current) setLoading(false)
   }, [from, to, venueId, category])
 
@@ -261,10 +263,10 @@ export function IssuesPage() {
           {range === 'custom' && (
             <div className="mt-2 grid grid-cols-2 gap-2 sm:flex">
               <label className="text-xs font-semibold text-muted">From
-                <input type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} className={inputClass('md', 'mt-1 sm:w-44')} />
+                <input type="date" value={from} max={to} onChange={(e) => { if (e.target.value) setFrom(e.target.value) }} className={inputClass('md', 'mt-1 sm:w-44')} />
               </label>
               <label className="text-xs font-semibold text-muted">To
-                <input type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} className={inputClass('md', 'mt-1 sm:w-44')} />
+                <input type="date" value={to} min={from} onChange={(e) => { if (e.target.value) setTo(e.target.value) }} className={inputClass('md', 'mt-1 sm:w-44')} />
               </label>
             </div>
           )}

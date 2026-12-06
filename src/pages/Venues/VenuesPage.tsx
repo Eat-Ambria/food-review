@@ -81,6 +81,7 @@ export function VenuesPage() {
       await load()
     } catch (e) {
       setImportError((e as Error).message)
+      await load()
     }
     setImportBusy(false)
   }

@@ -21,6 +21,17 @@ export function SubmissionPhotos({ submissionId, canAdd = false }: { submissionI
     try { setPhotos(await listPhotos(submissionId)) } catch (e) { setErr((e as Error).message); setPhotos([]) }
   }, [submissionId])
   useEffect(() => { void load() }, [load])
+  const lastRenew = useRef(0)
+  const renew = () => {
+    if (Date.now() - lastRenew.current < 60_000) return
+    lastRenew.current = Date.now()
+    void load()
+  }
+  useEffect(() => {
+    if (!viewing || !photos) return
+    const fresh = photos.find((p) => p.id === viewing.id)
+    if (fresh && fresh.url !== viewing.url) setViewing(fresh)
+  }, [photos, viewing])
 
   const pick = async (files: FileList | null) => {
     if (!files?.length || !user) return
@@ -54,7 +65,7 @@ export function SubmissionPhotos({ submissionId, canAdd = false }: { submissionI
         {photos.map((p) => (
           <button key={p.id} type="button" onClick={() => setViewing(p)} aria-label="Open photo"
             className="size-20 overflow-hidden rounded-lg border border-line bg-subtle focus-visible:outline-2 focus-visible:outline-accent">
-            {p.url ? <img src={p.url} alt="" loading="lazy" className="size-full object-cover" /> : <Icon name="image" className="m-auto size-5 text-faint" />}
+            {p.url ? <img src={p.url} alt="" loading="lazy" onError={renew} className="size-full object-cover" /> : <Icon name="image" className="m-auto size-5 text-faint" />}
           </button>
         ))}
         {canAdd && !full && (
@@ -72,7 +83,12 @@ export function SubmissionPhotos({ submissionId, canAdd = false }: { submissionI
           <Button variant="secondary" onClick={() => setViewing(null)}>Close</Button>
           <Button variant="danger" loading={removing} onClick={() => void remove()}><Icon name="trash" />Remove photo</Button>
         </> : undefined}>
-        {viewing?.url && <img src={viewing.url} alt="Photo added to this recording" className="max-h-[70vh] w-full rounded-lg object-contain" />}
+        {viewing?.url && <>
+          <img src={viewing.url} alt="Photo added to this recording" onError={renew} className="max-h-[70vh] w-full rounded-lg object-contain" />
+          <a href={viewing.url} target="_blank" rel="noreferrer" className="mt-3 inline-flex items-center gap-1.5 text-sm font-semibold text-ink underline-offset-2 hover:underline">
+            <Icon name="search" className="size-4" />Open full size to zoom
+          </a>
+        </>}
       </Modal>
     </div>
   )

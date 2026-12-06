@@ -81,7 +81,7 @@ describe('departments / status filter', () => {
   ])
 
   it('departmentsIn counts and sorts', () => {
-    expect(departmentsIn(p)).toEqual([{ name: 'Kitchen', count: 2 }, { name: 'Sales', count: 1 }])
+    expect(departmentsIn(p)).toEqual([{ name: 'Kitchen', count: 2 }, { name: 'Sales', count: 1 }, { name: '', count: 1 }])
   })
 
   it('fileHasStatus', () => {
