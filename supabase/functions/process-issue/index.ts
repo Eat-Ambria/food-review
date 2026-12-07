@@ -252,6 +252,8 @@ Rules:
   (e.g. "dustbins bhare rehte hain, service ne handle nahi kiya, baar-baar push karna padta hai" = ONE entry).
 - Split ONLY when the recording names two or more DIFFERENT dishes or drinks: then one entry per dish or drink,
   each with that dish as "item" (e.g. "dal thandi thi aur paneer mein namak zyada tha" = two entries, "Dal Makhani" and "Paneer").
+  This also applies when several dishes share ONE problem in one sentence: give every dish its own entry with the same problem
+  (e.g. "spanakopita aur cheese balls dono late aaye" = two entries, "Spanakopita" and "Cheese Balls"). Never leave out a dish that was named.
 - The SAME dish with several problems stays ONE entry that mentions all of them
   (e.g. "dal makhani thandi thi aur namak zyada tha" = one entry, item "Dal Makhani").
 - Problems at DIFFERENT venues are separate entries.

@@ -220,9 +220,9 @@ describe('matchEvent', () => {
     expect(r.event!.calendar_event_id).toBe('e2')
   })
 
-  it('"kal" is the day before the recording, not before today', async () => {
+  it('"kal" never moves the issue off the recording day', async () => {
     const r = (await matchEvent(deps(), 'Pushpanjali mein kal ki shaadi mein khana thanda tha', null, '2026-11-15T08:00:00Z')) as Result
-    expect(r.date).toBe('2026-11-14')
+    expect(r.date).toBe('2026-11-15')
   })
 
   it('day-only dates after midnight use the calendar day', () => {
@@ -356,16 +356,53 @@ describe('matchEvent', () => {
     expect(r.date_source).toBe('explicit')
   })
 
-  it('kal + past tense → yesterday', async () => {
+  it('kal + past tense still means the function of the recording day', async () => {
     const r = await match('kal Manaktala mein kitty party mein khana kam tha')
-    expect(r.event!.calendar_event_id).toBe('e4')
-    expect(r.date_source).toBe('relative')
+    expect(r.event!.calendar_event_id).toBe('e3')
+    expect(r.date_source).toBe('assumed_today')
   })
 
-  it('no booking on the day said → no_events', async () => {
+  it('no booking yesterday but two today → today, still to choose', async () => {
     const r = await match('kal Pushpanjali mein khana thanda tha')
+    expect(r.status).toBe('ambiguous')
+    expect((r.candidates as { date: string }[]).every((c) => c.date === TODAY)).toBe(true)
+  })
+
+  it('"kal" said only as a reference keeps the function of today', async () => {
+    const r = await match('Manaktala mein khana thanda tha, kal bhi aisa hi hua tha')
+    expect(r.status).toBe('matched')
+    expect(r.event!.calendar_event_id).toBe('e3')
+  })
+
+  it('"yesterday" is only a reference, even with a function named', async () => {
+    const d = deps()
+    const r = await match('yesterday Manaktala kitty party mein khana kam tha', d)
+    expect(r.event!.calendar_event_id).toBe('e3')
+    expect(d.eventsOn).toHaveBeenCalledTimes(1)
+    expect(d.eventsOn).toHaveBeenCalledWith(TODAY, ['am'])
+  })
+
+  it('a date in the future is ignored, the function of the recording day is used', async () => {
+    const d = deps()
+    const r = await match('20 November Manaktala mein khana kam hoga', d)
+    expect(r.event!.calendar_event_id).toBe('e3')
+    expect(d.eventsOn).toHaveBeenCalledWith(TODAY, ['am'])
+  })
+
+  it('"kal function hoga" (tomorrow) is ignored too', async () => {
+    const r = await match('kal Manaktala mein function hoga, aaj khana thanda tha')
+    expect(r.event!.calendar_event_id).toBe('e3')
+  })
+
+  it('a full date that was said is still used', async () => {
+    const r = await match('16 November Manaktala kitty party mein khana kam tha')
+    expect(r.event!.calendar_event_id).toBe('e4')
+  })
+
+  it('no booking today or yesterday at the venue → no_events', async () => {
+    const d = deps({ eventsOn: vi.fn(async () => []) })
+    const r = await match('kal Pushpanjali mein khana thanda tha', d)
     expect(r.status).toBe('no_events')
-    expect(r.reasons[0]).toMatch(/date and venue mentioned/)
   })
 
   it('after midnight, last night counts too', async () => {

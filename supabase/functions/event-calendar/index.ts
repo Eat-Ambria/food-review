@@ -351,18 +351,10 @@ export async function matchEvent(deps: MatchDeps, transcript: string, hintDate: 
   const searchVenueIds = (venueHits.length ? venueHits.map((h) => h.venue) : linked)
     .map((v) => v.calendar_venue_id).filter((x): x is string => Boolean(x))
 
-  const { cands, explicit } = detectDates(transcript, t, today, calToday)
+  const found = detectDates(transcript, t, today, calToday)
+  const explicit = found.explicit
+  const cands = found.cands.filter((c) => c.weight >= 3 && c.date <= iso(calToday))
   const dateSaid = cands.length > 0
-
-  if (afterMidnight && dateSaid && !explicit) {
-    // Hedge: "today"/"kal" said after midnight may mean the calendar day, so also try it at lower weight.
-    for (const c of detectDates(transcript, t, calToday, calToday).cands) {
-      if (cands.some((x) => x.date === c.date)) continue
-      // kal/weekday words: the calendar reading ranks first (as before the business-day change).
-      const weight = c.calFirst ? c.weight + 0.1 : Math.max(0.5, c.weight - 0.5)
-      cands.push({ date: c.date, weight, source: `${c.source} (calendar day, recorded after midnight)` })
-    }
-  }
   const assumed = [{ date: iso(today), weight: 2,
     source: afterMidnight ? 'not said (last night, recorded after midnight)' : 'not said (today, the recording day)' }]
 
@@ -460,7 +452,7 @@ export async function matchEvent(deps: MatchDeps, transcript: string, hintDate: 
     return { ...base, status: 'no_events', event: null,
       reasons: [dateSaid
         ? 'No booking found in the Calendar for the date and venue mentioned.'
-        : `No booking found ${afterMidnight ? 'last night' : 'today'}${venueHits.length ? ' at this venue' : ''}. If it was another day, say the day (e.g. "kal").`] }
+        : `No booking found ${afterMidnight ? 'last night' : 'today'}${venueHits.length ? ' at this venue' : ''}. If it was another day, say the date (e.g. "6 December").`] }
   }
   const [top, second] = scored
 
