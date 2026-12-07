@@ -130,7 +130,7 @@ export function UserManagementPage() {
 
   const exportList = () => {
     const csv = toCsv(
-      ['Name', 'Username', 'Role', 'Mobile Number', 'Email', 'Status', 'Default PIN', 'Last Login'],
+      ['Name', 'Username', 'Role', 'Mobile Number', 'Email', 'Status', 'Default PIN', 'Last Active'],
       filtered.map((u) => [u.name, u.username, rolesLabel(u), u.mobile_number, u.email,
         u.is_active ? 'Active' : 'Inactive', u.must_change_pin ? 'Yes' : 'No',
         u.last_login_at ? new Date(u.last_login_at).toISOString() : '']),
@@ -217,7 +217,7 @@ export function UserManagementPage() {
                     <th scope="col" className="px-4 py-2.5 font-semibold">Name</th>
                     <th scope="col" className="px-4 py-2.5 font-semibold">Role</th>
                     <th scope="col" className="px-4 py-2.5 font-semibold">Status</th>
-                    <th scope="col" className="px-4 py-2.5 font-semibold">Last login</th>
+                    <th scope="col" className="px-4 py-2.5 font-semibold">Last active</th>
                     <th scope="col" className="px-4 py-2.5"><span className="sr-only">Actions</span></th>
                   </tr>
                 </thead>
@@ -260,10 +260,10 @@ export function UserManagementPage() {
                     </div>
                   </div>
                   <div className="flex items-center justify-between gap-2 border-t border-line bg-subtle/60 py-1.5 pl-4 pr-1.5">
-                    <p className="min-w-0 truncate text-xs text-muted" title={u.last_login_at ? `Last sign-in ${fmtDate(u.last_login_at)}` : undefined}>
+                    <p className="min-w-0 truncate text-xs text-muted" title={u.last_login_at ? `Last active ${fmtDate(u.last_login_at)}` : undefined}>
                       {u.last_login_at
-                        ? <>Last sign-in <span className="font-semibold text-ink/75">{new Date(u.last_login_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span></>
-                        : 'Never signed in'}
+                        ? <>Last active <span className="font-semibold text-ink/75">{fmtDate(u.last_login_at)}</span></>
+                        : 'Never opened the app'}
                     </p>
                     {actions(u)}
                   </div>

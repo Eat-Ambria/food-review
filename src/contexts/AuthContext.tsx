@@ -68,6 +68,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => sub.subscription.unsubscribe()
   }, [loadProfile])
 
+  const userId = user?.id
+  useEffect(() => {
+    if (!userId) return
+    const touch = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine) void supabase.rpc('touch_last_seen').then(() => {}, () => {})
+    }
+    touch()
+    document.addEventListener('visibilitychange', touch)
+    return () => document.removeEventListener('visibilitychange', touch)
+  }, [userId])
+
   const login = useCallback(async (username: string, pin: string) => {
     const result = await auth.login(username, pin)
     if (result.ok) {
