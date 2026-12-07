@@ -15,6 +15,8 @@ import { IssuesByItem } from '../../components/IssuesByItem'
 import { Icon } from '../../components/Icon'
 import { PlayRecording } from '../../components/PlayRecording'
 import { SubmissionPhotos } from '../../components/SubmissionPhotos'
+import { DeleteIssueButton } from '../../components/DeleteIssueButton'
+import { displayItem } from '../../utils/itemName'
 
 import { businessDayEnd, businessDayOf, businessDayStart, businessToday, fullDate, rangeDates, relativeDay, type RangeKey } from '../../utils/dates'
 
@@ -105,6 +107,13 @@ export function MySubmissionsPage() {
     setLoading(false)
   }, [user, from, to])
   useEffect(() => { void load() }, [load])
+
+  const working = items.some((s) => s.processing_status === 'submitted' || s.processing_status === 'processing')
+  useEffect(() => {
+    if (!working) return
+    const id = window.setInterval(() => { if (document.visibilityState === 'visible') void load() }, 5000)
+    return () => window.clearInterval(id)
+  }, [working, load])
 
   useEffect(() => {
     const on = () => { setOnline(true); void load() }
@@ -314,6 +323,19 @@ export function MySubmissionsPage() {
                           <div className="fade-in border-t border-line bg-subtle py-3.5 pl-5 pr-4">
                             <p className="flex items-center gap-1.5 text-xs font-semibold text-muted"><Icon name="mic" className="size-3.5" />What you said</p>
                             <p className="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed">{s.reviewed_transcript}</p>
+                            {s.issues.length > 0 && (
+                              <ul className="mt-4 divide-y divide-line rounded-xl border border-line bg-surface">
+                                {[...s.issues].sort((a, b) => a.issue_index - b.issue_index).map((i) => {
+                                  const title = i.item ? displayItem(i.item) : (i.category_raw ?? 'Issue')
+                                  return (
+                                    <li key={i.id} className="flex items-center gap-2 py-1.5 pl-3 pr-1.5">
+                                      <span className="min-w-0 flex-1 truncate text-sm font-medium">{title}</span>
+                                      <DeleteIssueButton issueId={i.id} title={title} summary={i.ai_summary} onDeleted={() => void load()} />
+                                    </li>
+                                  )
+                                })}
+                              </ul>
+                            )}
                             <div className="mt-4"><SubmissionPhotos submissionId={s.id} canAdd /></div>
                           </div>
                         )}

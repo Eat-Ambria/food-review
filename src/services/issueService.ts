@@ -102,12 +102,12 @@ export interface MySubmission {
   function_name: string | null
   venue_id: string | null
   venue: { venue_name: string } | null
-  issues: { issue_index: number; category_raw: string | null; item: string | null; ai_summary: string | null; venue_id: string | null; venue: { venue_name: string } | null }[]
+  issues: { id: string; issue_index: number; category_raw: string | null; item: string | null; ai_summary: string | null; venue_id: string | null; venue: { venue_name: string } | null }[]
 }
 
 export async function fetchMySubmissions(userId: string, fromTs: string, toTs: string): Promise<MySubmission[]> {
   const { data, error } = await supabase.from('submissions')
-    .select('id, created_at, processing_status, processing_error, is_serious, reviewed_transcript, event_date, guest_name, function_name, venue_id, venue:venues(venue_name), issues(issue_index, category_raw, item, ai_summary, venue_id, venue:venues(venue_name))')
+    .select('id, created_at, processing_status, processing_error, is_serious, reviewed_transcript, event_date, guest_name, function_name, venue_id, venue:venues(venue_name), issues(id, issue_index, category_raw, item, ai_summary, venue_id, venue:venues(venue_name))')
     .eq('submitted_by', userId)
     .gte('created_at', fromTs)
     .lte('created_at', toTs)

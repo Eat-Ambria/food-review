@@ -3,6 +3,7 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } f
 import { useSearchParams } from 'react-router-dom'
 import { fetchCompliments, fetchIssues, listCategories, submissionDays, type Compliment, type FeedIssue } from '../../services/issueService'
 import { listVenues } from '../../services/venueService'
+import { onOutboxNotice } from '../../services/outbox'
 import type { Venue } from '../../types/events'
 import { IssueCard, IssueTableHead } from '../../components/IssueCard'
 import { PraiseRow } from '../../components/PraiseRow'
@@ -183,6 +184,8 @@ export function IssuesPage() {
     document.addEventListener('visibilitychange', onVisible)
     return () => { clearInterval(id); document.removeEventListener('visibilitychange', onVisible) }
   }, [load, range])
+
+  useEffect(() => onOutboxNotice((n) => { if (n.kind === 'sent') void load(true) }), [load])
 
   const searchText = useDeferredValue(query)
   const filtered = useMemo(() => {
