@@ -4,6 +4,7 @@ import type { FeedIssue } from '../services/issueService'
 import { audioUrl } from '../services/issueService'
 import { Button } from './ui/Button'
 import { playingNow } from '../lib/singleAudio'
+import { useAuth } from '../contexts/AuthContext'
 import { Icon } from './Icon'
 import { CategoryChip } from './CategoryChip'
 import { ItemTag } from './ItemTag'
@@ -60,6 +61,9 @@ function telLink(mobile: string | null | undefined): string | null {
 
 export function IssueCard({ issue, focused = false, onDeleted, onEdited }: { issue: FeedIssue; focused?: boolean; onDeleted?: () => void; onEdited?: (submissionId: string) => void }) {
   const [open, setOpen] = useState(false)
+  const { user } = useAuth()
+  const callLink = telLink(issue.recorded_by_mobile)
+  const showCall = issue.is_serious && callLink !== null && callLink !== telLink(user?.mobile_number)
   const [editing, setEditing] = useState(false)
 
   const rowRef = useRef<HTMLLIElement>(null)
@@ -104,9 +108,9 @@ export function IssueCard({ issue, focused = false, onDeleted, onEdited }: { iss
         </span>
       </button>
 
-      {issue.is_serious && telLink(issue.recorded_by_mobile) && (
+      {showCall && (
         <div className="-mt-1 px-4 pb-3 @5xl:pl-[calc(8.5rem+6.5rem+2rem+1rem)]">
-          <a href={telLink(issue.recorded_by_mobile)!}
+          <a href={callLink!}
             className="inline-flex h-9 items-center gap-2 rounded-full bg-danger px-3.5 text-sm font-semibold text-white shadow-[0_6px_16px_-8px_rgb(192_60_11/0.7)] transition-colors hover:bg-danger/90">
             <Icon name="phone" className="size-4" />Call {personName(issue.recorded_by) || 'the recorder'}
             <span className="font-normal text-white/80">{issue.recorded_by_mobile}</span>
