@@ -1,6 +1,6 @@
 {
-  "name": "Ambria food review",
-  "short_name": "food review",
+  "name": "Ambria Awaaj",
+  "short_name": "Ambria Awaaj",
   "description": "Record event complaints by voice and route them to the right people.",
   "start_url": "./",
   "scope": "./",

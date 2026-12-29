@@ -63,7 +63,7 @@ export function LoginPage() {
           <BrandMark className="mx-auto size-12 drop-shadow-[0_8px_18px_rgb(224_162_37/0.28)]" />
           <p className="mt-3 text-[13px] font-semibold tracking-wide text-muted">
             <span className="font-serif text-[1.05rem] font-normal tracking-normal text-ink">Ambria</span>
-            <span className="mx-1.5 text-line-strong">|</span>food review
+            <span className="mx-1.5 text-line-strong">|</span>Awaaj
           </p>
           <h1 className="mt-6 font-serif text-[2rem] font-normal leading-[1.12] tracking-[-0.02em] text-ink sm:text-[2.35rem]">
             Say what went wrong.<br />The right people see it.
