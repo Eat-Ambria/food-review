@@ -1,13 +1,13 @@
 // Text inputs, dropdowns and the search box, styled the same everywhere.
 import { useId, type InputHTMLAttributes, type SelectHTMLAttributes } from 'react'
 import { Icon } from '../Icon'
+import { Dropdown } from './Dropdown'
 
 const BASE = 'w-full min-w-0 rounded-lg border border-line bg-surface text-ink outline-none transition-[border-color,box-shadow] placeholder:text-faint hover:border-line-strong focus:border-ink/45 focus:ring-[3px] focus:ring-ink/[0.06] disabled:bg-subtle disabled:text-muted aria-[invalid=true]:border-danger'
 
 export const inputClass = (size: 'md' | 'lg' = 'md', extra = '') =>
   `${BASE} ${size === 'lg' ? 'h-12 px-4 text-[15px]' : 'h-10 px-3 text-sm'} ${extra}`
 
-const CHEVRON = "bg-[url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235d687a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E\")] bg-[length:16px] bg-[right_10px_center] bg-no-repeat appearance-none pr-9"
 
 export function Label({ htmlFor, children }: { htmlFor?: string; children: React.ReactNode }) {
   return <label htmlFor={htmlFor} className="mb-1.5 block text-sm font-semibold text-ink">{children}</label>
@@ -29,16 +29,16 @@ export function SelectField({ label, children, ...rest }: SelectHTMLAttributes<H
   return (
     <div>
       <Label htmlFor={id}>{label}</Label>
-      <select id={id} {...rest} className={`${inputClass('md', 'h-11 cursor-pointer')} ${CHEVRON}`}>{children}</select>
+      <Dropdown id={id} label={label} value={rest.value} onChange={rest.onChange} disabled={rest.disabled} buttonClass="h-11 px-3 text-sm">{children}</Dropdown>
     </div>
   )
 }
 
 export function FilterSelect({ label, children, className = '', ...rest }: SelectHTMLAttributes<HTMLSelectElement> & { label: string }) {
   return (
-    <select aria-label={label} {...rest} className={`${inputClass('md', 'cursor-pointer font-medium')} ${CHEVRON} ${className}`}>
+    <Dropdown label={label} value={rest.value} onChange={rest.onChange} disabled={rest.disabled} className={className} buttonClass="h-10 px-3 text-sm font-medium">
       {children}
-    </select>
+    </Dropdown>
   )
 }
 

@@ -1,5 +1,6 @@
 // Admin page to add many users at once from a CSV file.
 import { useMemo, useState, type ChangeEvent } from 'react'
+import { Dropdown } from '../../components/ui/Dropdown'
 import { Link } from 'react-router-dom'
 import { Button, buttonClass } from '../../components/ui/Button'
 import { Alert, Card, PageHeader } from '../../components/ui/Layout'
@@ -312,10 +313,9 @@ export function ImportUsersPage() {
                   <input aria-label="Username" value={r.username} spellCheck={false} autoCapitalize="none" aria-invalid={r.state === 'error'}
                     onChange={(e) => edit(r.index, { username: e.target.value.toLowerCase().replace(/[^a-z0-9 ]/g, '').replace(/^ +/, '').replace(/ {2,}/g, ' '), usernameWasGenerated: false })}
                     className={inputClass('md', 'h-9 text-[13px]')} />
-                  <select aria-label="Role" value={r.role} onChange={(e) => edit(r.index, { role: e.target.value as Role })}
-                    className={inputClass('md', 'h-9 cursor-pointer')}>
+                  <Dropdown label="Role" value={r.role} onChange={(e) => edit(r.index, { role: e.target.value as Role })} buttonClass="h-9 px-3 text-sm">
                     {(Object.keys(ROLE_LABEL) as Role[]).map((role) => <option key={role} value={role}>{ROLE_LABEL[role]}</option>)}
-                  </select>
+                  </Dropdown>
                   <div className="space-y-1 pt-1.5">
                     <Badge tone={STATE_BADGE[r.state].tone} dot>{STATE_BADGE[r.state].label}</Badge>
                     {r.messages.map((m, i) => (

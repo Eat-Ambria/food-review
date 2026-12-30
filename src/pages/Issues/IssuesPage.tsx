@@ -9,17 +9,19 @@ import { IssueCard, IssueTableHead } from '../../components/IssueCard'
 import { PraiseRow } from '../../components/PraiseRow'
 import { ItemTag } from '../../components/ItemTag'
 import { itemCounts, sortByItem } from '../../utils/itemGroups'
-import { FilterSelect, SearchInput, inputClass } from '../../components/ui/Field'
+import { FilterSelect, SearchInput } from '../../components/ui/Field'
 import { Alert, Card, EmptyState, ListSkeleton, Skeleton } from '../../components/ui/Layout'
+import { Dropdown } from '../../components/ui/Dropdown'
 import { useBarTitle } from '../../layouts/barTitle'
 import { Button } from '../../components/ui/Button'
+import { DatePicker } from '../../components/ui/DatePicker'
 import { Icon } from '../../components/Icon'
 import { SHIFT_ORDER, shiftIcon } from '../../utils/categoryStyle'
 import { businessDayOf, businessToday, dayMonth, fullDate, istDayOf, relativeDay, shiftDay } from '../../utils/dates'
 import { personName } from '../../utils/personName'
 import { displayItem } from '../../utils/itemName'
 
-type Range = 'today' | 'yesterday' | '7d' | '30d' | 'custom'
+type Range = 'today' | 'yesterday' | '7d' | '30d' | 'day' | 'custom'
 
 interface EventGroup {
   key: string; identified: boolean; issues: FeedIssue[]
@@ -133,6 +135,10 @@ export function IssuesPage() {
     return () => { gone = true }
   }, [urlSub, setParams])
   const backToToday = () => { setFocusId(null); applyRange('today') }
+  const pickDay = (d: string) => {
+    if (d === businessToday()) { applyRange('today'); return }
+    setFocusId(null); setRange('day'); setFrom(d); setTo(d)
+  }
   useEffect(() => {
     if (urlQ === null) return
     setQuery(urlQ)
@@ -170,7 +176,7 @@ export function IssuesPage() {
   useEffect(() => {
     const tick = () => {
       const now = businessToday()
-      if (now !== dayRef.current && range !== 'custom') {
+      if (now !== dayRef.current && range !== 'custom' && range !== 'day') {
         const back = range === 'yesterday' ? 1 : range === '7d' ? 6 : range === '30d' ? 29 : 0
         dayRef.current = now
         setFrom(shiftDay(now, -back))
@@ -201,7 +207,7 @@ export function IssuesPage() {
   const activeFilters = [venueId, category, query].filter(Boolean).length
   const today = businessToday()
   const rangeLabel = (r: Range) => r === 'today' ? fullDate(today) : r === 'yesterday' ? fullDate(shiftDay(today, -1))
-    : r === '7d' ? 'Last 7 days' : r === '30d' ? 'Last 30 days'
+    : r === '7d' ? 'Last 7 days' : r === '30d' ? 'Last 30 days' : r === 'day' ? fullDate(from)
     : range !== 'custom' ? 'Custom dates…'
     : from === to ? `Custom: ${fullDate(from)}` : `${dayMonth(from)} – ${dayMonth(to)}`
   const multiDay = groups.length > 1 || from !== to
@@ -221,14 +227,14 @@ export function IssuesPage() {
           <Icon name="calendar" className="size-[18px] text-accent" />Today
         </button>
         <span aria-hidden="true" className="mx-0.5 h-6 w-px shrink-0 bg-ink/10 sm:mx-1" />
-        <label className="relative min-w-0">
-          <span className="sr-only">Date range</span>
-          <select value={range} onChange={(e) => applyRange(e.target.value as Range)}
-            className="h-10 max-w-full cursor-pointer appearance-none truncate rounded-xl bg-transparent pl-2 pr-8 text-[15px] font-medium text-ink outline-none sm:h-11 sm:pr-9 transition-colors hover:bg-ink/[0.04] focus-visible:ring-4 focus-visible:ring-ink/[0.05]">
-            {(['today', 'yesterday', '7d', '30d', 'custom'] as const).map((r) => <option key={r} value={r}>{rangeLabel(r)}</option>)}
-          </select>
-          <Icon name="chevron" className="pointer-events-none absolute right-2.5 top-1/2 size-[18px] -translate-y-1/2 text-ink/70" />
-        </label>
+        <Dropdown label="Date range" value={range} onChange={(e) => applyRange(e.target.value as Range)}
+          buttonClass="h-10 rounded-xl border-transparent! bg-transparent pl-2 pr-2.5 text-[15px] font-medium hover:bg-ink/[0.04] sm:h-11">
+          {(['today', 'yesterday', '7d', '30d', ...(range === 'day' ? ['day' as const] : []), 'custom'] as const).map((r) => <option key={r} value={r}>{rangeLabel(r)}</option>)}
+        </Dropdown>
+        <DatePicker ariaLabel="Pick a date" value={range === 'day' ? from : today} max={today} today={today} onChange={pickDay} align="start"
+          text={<span className="max-sm:sr-only">Pick date</span>}
+          buttonClass={`inline-flex h-10 shrink-0 items-center gap-2 rounded-full px-3 text-[15px] font-semibold transition-colors sm:h-11 sm:px-3.5
+            ${range === 'day' ? 'bg-[#fbe9c3] text-ink' : 'text-ink/80 hover:bg-ink/[0.05]'}`} />
 
         <div className="ml-auto flex shrink-0 items-center">
           <p className="hidden pr-4 text-[15px] font-semibold tabular-nums text-ink sm:block">
@@ -265,12 +271,12 @@ export function IssuesPage() {
           </div>
           {range === 'custom' && (
             <div className="mt-2 grid grid-cols-2 gap-2 sm:flex">
-              <label className="text-xs font-semibold text-muted">From
-                <input type="date" value={from} max={to} onChange={(e) => { if (e.target.value) setFrom(e.target.value) }} className={inputClass('md', 'mt-1 sm:w-44')} />
-              </label>
-              <label className="text-xs font-semibold text-muted">To
-                <input type="date" value={to} min={from} onChange={(e) => { if (e.target.value) setTo(e.target.value) }} className={inputClass('md', 'mt-1 sm:w-44')} />
-              </label>
+              <div className="text-xs font-semibold text-muted">From
+                <DatePicker ariaLabel="From" value={from} max={to} today={today} onChange={setFrom} align="start" className="mt-1 sm:w-52" />
+              </div>
+              <div className="text-xs font-semibold text-muted">To
+                <DatePicker ariaLabel="To" value={to} min={from} today={today} onChange={setTo} align="end" className="mt-1 sm:w-52" />
+              </div>
             </div>
           )}
           {updatedAt && <p className="mt-2 px-1 text-xs text-faint">Updates every minute · last {updatedAt.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}</p>}
