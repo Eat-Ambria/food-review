@@ -286,7 +286,7 @@ Rules:
   When such a word is used while talking about food, counters, taste, quantity or refills and it sounds like a dish in "menu" or a "meant" word in "known_mishearings",
   treat it as that food: use the food name as "item" and "Kitchen" (or "Beverage", else "F&B Service", for drinks). Do NOT do this when the sentence is clearly about people,
   service or money (e.g. "waiter ne tips maangi" is service). Keep "original_text" the exact transcript words.
-- "venue_mentioned": the venue name exactly as said for THIS problem (e.g. "Pushpanjali", "AM", "Manaktala"), else null. Never a dish name.
+- "venue_mentioned": the venue name exactly as said for THIS problem (e.g. "Pushpanjali", "AM", "Manaktala"), else null. Never a dish name. Keep the whole phrase: "Ambria restaurant" stays "Ambria restaurant", never just "Ambria".
 - "location": the specific place mentioned (e.g. "Banquet Hall", "Washroom", "Amber Lawn"), else null.
 - "original_text": the exact words from the transcript that describe this issue (copy, do not translate).
 - "food_safety": true ONLY when the problem is about food or drink being unsafe or unfit to eat: something found in it
@@ -674,6 +674,212 @@ function inBackground(p: Promise<unknown>) {
   if (rt?.waitUntil) rt.waitUntil(safe)
 }
 
+const FNB_URL = (Deno.env.get('FNB_FUNCTIONS_URL') ?? 'https://ozibklsaweqizzyfwqmm.supabase.co/functions/v1').replace(/\/+$/, '')
+const FNB_KEY = Deno.env.get('FNB_ANON_KEY') ?? ''
+const EXOTICA_SECTIONS = /chaat|halwai|indian\s*desserts?|european\s*desserts?/i
+type TasteRating = 'great' | 'average' | 'issue'
+type TasteFn = { id: string; date: string; time: string | null; guest: string | null; venue: string | null; hall: string | null; venueKey: string | null; dishes: { name: string; section: string }[] }
+
+function venueKey(name: string | null | undefined): string | null {
+  const s = String(name ?? '').toLowerCase()
+  if (/pushpanjali/.test(s)) return 'pushpanjali'
+  if (/exotica/.test(s)) return 'exotica'
+  if (/manaktala/.test(s)) return 'manaktala'
+  if (/restro|restaurant|cafe/.test(s)) return 'restro'
+  return null
+}
+
+function kitchenOf(section: string): 'exotica' | 'pushpanjali' {
+  return EXOTICA_SECTIONS.test(section) ? 'exotica' : 'pushpanjali'
+}
+
+function tasteTargets(fns: TasteFn[], dish: string, section: string, atVenue: string, recordedMin: number | null, picked: TasteFn | null = null): { fn: TasteFn; stage: 'base' | 'venue' }[] {
+  const has = fns.filter((f) => f.dishes.some((d) => d.name === dish))
+  if (kitchenOf(section) === atVenue) return has.map((fn) => ({ fn, stage: 'base' as const }))
+  const here = has.filter((f) => f.venueKey === atVenue && (!picked || f.id === picked.id))
+  if (here.length <= 1 || recordedMin === null) return here.map((fn) => ({ fn, stage: 'venue' as const }))
+  const gap = (f: TasteFn) => { const m = minutesOf(f.time); if (m === null) return 9999; const d = Math.abs(m - recordedMin); return Math.min(d, 1440 - d) }
+  return [{ fn: [...here].sort((a, b) => gap(a) - gap(b))[0], stage: 'venue' }]
+}
+
+function minutesOf(t: string | null | undefined): number | null {
+  const m = String(t ?? '').trim().match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i)
+  if (!m) return null
+  let h = Number(m[1]) % 24
+  const ap = m[3]?.toLowerCase()
+  if (ap === 'pm' && h < 12) h += 12
+  if (ap === 'am' && h === 12) h = 0
+  return h * 60 + Number(m[2] ?? 0)
+}
+
+function fnbIsoDay(raw: string | null | undefined): string | null {
+  const s = String(raw ?? '').trim()
+  let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/)
+  if (m) return `${m[1]}-${m[2]}-${m[3]}`
+  m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/)
+  if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`
+  return null
+}
+
+async function fnbCall<T>(body: unknown): Promise<T> {
+  const res = await fetch(`${FNB_URL}/public-fp-view`, {
+    method: 'POST',
+    headers: { apikey: FNB_KEY, Authorization: `Bearer ${FNB_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(20_000),
+  })
+  if (!res.ok) throw new Error(`F&B app error ${res.status}`)
+  return await res.json() as T
+}
+
+type FnbDetailLite = {
+  event?: { lms_raw?: { address1?: string | null } | null }
+  ok: boolean
+  items?: { dish_name: string; ordering?: number | null }[]
+  placements?: { dish_name: string; catalogue_section_id: string | null }[]
+  sections?: { id: string; name: string; parent_section_id?: string | null; sop_category_hint?: string | null }[]
+  menuPackage?: { dishes?: string[] } | null
+  dishSectionLinks?: { dish_name: string; section_id: string; sort_order: number | null }[]
+}
+
+function fnbDishes(d: FnbDetailLite): { name: string; section: string }[] {
+  const secById = new Map((d.sections ?? []).map((s) => [s.id, s]))
+  const placed = new Map((d.placements ?? []).map((p) => [p.dish_name, p.catalogue_section_id]))
+  const linked = new Map<string, string>()
+  for (const l of [...(d.dishSectionLinks ?? [])].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))) if (!linked.has(l.dish_name)) linked.set(l.dish_name, l.section_id)
+  const names = d.items?.length ? d.items.map((i) => i.dish_name) : (d.menuPackage?.dishes ?? [])
+  return [...new Set(names.filter(Boolean))].map((name) => {
+    const id = placed.get(name) ?? linked.get(name) ?? null
+    const sec = id ? secById.get(id) : undefined
+    const parent = sec?.parent_section_id ? secById.get(sec.parent_section_id) : undefined
+    return { name, section: [sec?.name || 'Extras', parent?.name, sec?.sop_category_hint, parent?.sop_category_hint].filter(Boolean).join(' ') }
+  })
+}
+
+async function fnbDay(day: string): Promise<TasteFn[]> {
+  const list = await fnbCall<{ ok: boolean; events?: { id: string; date: string | null; time: string | null; guest: string | null; venue: string | null }[]; fpStatus?: { event_id: string; sent_to_kitchen: boolean }[] }>({ action: 'list' })
+  if (!list.ok) return []
+  const ready = new Set((list.fpStatus ?? []).filter((f) => f.sent_to_kitchen).map((f) => f.event_id))
+  const evs = (list.events ?? []).filter((e) => ready.has(e.id) && fnbIsoDay(e.date) === day).slice(0, 60)
+  const out = await Promise.all(evs.map(async (e) => {
+    try {
+      const d = await fnbCall<FnbDetailLite>({ action: 'detail', event_id: e.id })
+      return d.ok ? { id: e.id, date: day, time: e.time, guest: e.guest, venue: e.venue, hall: d.event?.lms_raw?.address1?.trim() || null, venueKey: venueKey(e.venue), dishes: fnbDishes(d) } : null
+    } catch { return null }
+  }))
+  return out.filter((f): f is TasteFn => Boolean(f && f.dishes.length))
+}
+
+const TASTE_PROMPT = `You read a short food tasting note recorded by staff at a banquet company in India (Hindi, English or Hinglish).
+You get the transcript and "dishes", the exact dish names on today's menus.
+Return every dish from "dishes" that the speaker judged, with:
+- "dish": the EXACT name from "dishes" (staff may say it a little differently, e.g. "dal" = "Dal-E-Ambria (Chef's Special)" when that is the only dal). Skip a dish you cannot match to exactly one name. When the words said are exactly one name and also sit inside longer names, pick the exact one ("gulab jamun" = "Gulab Jamun", not "Kala Mini Gulab Jamun"). A dish said in Hindi script is the same dish ("गुलाब जामुन" = "Gulab Jamun", "दाल मखनी" = "Dal Makhani").
+- "rating": "great" for praise (accha, badhiya, perfect, great, mast), "average" for so-so or just okay (theek, thik tha, theek thak, ok, okay, fine, normal, average, chalega, so so), "issue" for any problem (thanda, namak zyada, kachha, late, kam, bekar). A great or average word said with a "no" (nahi, nhi, na, not, mat), or as could-be-better (ho sakta tha, aur accha ho sakta tha, kuch khaas nahi, maza nahi aaya, not good), is "issue", never "great" or "average": "dal achi nahi thi" = issue "Not good".
+- "venue_mentioned": the venue said for that dish (e.g. "Exotica", "Pushpanjali", "Restro"), else null.
+- "function_ref": when the speaker names WHICH function (by the hall like "Aura" or "Valencia" (the "hall" field), by the host or guest name like "bhawna wala", "isha ka function", or by its time like "12 baje wala", "shaam wala"), the "ref" of that function from "functions", else null.
+- "note": for "issue" only, one short English phrase of the problem (e.g. "Too salty"), else null.
+Never invent a dish or rating that was not said. Return {"ratings": []} when nothing was judged.
+Return valid JSON only, in exactly this shape:
+{"ratings":[{"dish":"...","rating":"great" or "average" or "issue","venue_mentioned":"..." or null,"function_ref":"F1" or null,"note":"..." or null}]}`
+
+let wordsCache: { at: number; text: string } | null = null
+async function ratingWordsNote(db: Db): Promise<string> {
+  if (wordsCache && Date.now() - wordsCache.at < 60_000) return wordsCache.text
+  let text = ''
+  try {
+    const { data } = await db.from('tasting_words').select('rating, word')
+    const rows = (data ?? []) as { rating: string; word: string }[]
+    const of = (r: string) => rows.filter((x) => x.rating === r).map((x) => x.word).join(', ')
+    if (rows.length) text = `\nThis company's own words: count as "great": ${of('great')}. Count as "average": ${of('average')}.${rows.some((x) => x.rating === 'issue') ? ` Count as "issue": ${of('issue')}.` : ''}`
+  } catch { }
+  wordsCache = { at: Date.now(), text }
+  return text
+}
+
+async function readTasting(db: Db, transcript: string, dishNames: string[], functions: { ref: string; guest: string | null; venue: string | null; hall: string | null; time: string | null }[], submissionId: string, userId: string | null) {
+  const started = Date.now()
+  const words = await ratingWordsNote(db)
+  const ask = (generationConfig: Record<string, unknown>) => fetch(geminiUrl(GEMINI_MODEL), {
+    method: 'POST',
+    headers: { 'x-goog-api-key': GEMINI_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: TASTE_PROMPT + words }] },
+      contents: [{ role: 'user', parts: [{ text: JSON.stringify({ dishes: dishNames, functions, transcript }) }] }],
+      generationConfig,
+    }),
+    signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
+  })
+  let res = await ask({ responseMimeType: 'application/json', maxOutputTokens: 4096, thinkingConfig: { thinkingLevel: 'low' } })
+  if (res.status === 400) res = await ask({ responseMimeType: 'application/json', maxOutputTokens: 4096 })
+  const body = await res.json().catch(() => ({})) as Record<string, unknown>
+  inBackground(db.from('api_usage_log').insert({
+    provider: 'gemini', operation: 'tasting', model: GEMINI_MODEL, ok: res.status === 200, http_status: res.status,
+    latency_ms: Date.now() - started, usage: body.usageMetadata ?? null, error: res.status === 200 ? null : String(res.status),
+    submission_id: submissionId, user_id: userId,
+  }).then(() => { }))
+  if (res.status !== 200) { console.log(`tasting ${submissionId}: Gemini error ${res.status} ${JSON.stringify(body.error ?? '').slice(0, 300)}`); return [] }
+  const text = ((body.candidates as { content?: { parts?: { text?: string }[] } }[] | undefined)?.[0]?.content?.parts ?? []).map((p) => p.text ?? '').join('')
+  try {
+    const parsed = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, "")) as { ratings?: { dish: string; rating: TasteRating; venue_mentioned: string | null; note: string | null; function_ref?: string | null }[] }
+    return (parsed.ratings ?? []).filter((r) => r && dishNames.includes(r.dish) && ['great', 'average', 'issue'].includes(r.rating))
+  } catch { console.log(`tasting ${submissionId}: Gemini reply was not JSON: ${text.slice(0, 200)}`); return [] }
+}
+
+const TASTE_STOP = new Set(['with', 'and', 'the', 'special', 'chef', 'chefs', 'ambria', 'fresh', 'mix', 'mixed', 'veg', 'served', 'live', 'counter'])
+function mentionsAnyDish(transcript: string, dishNames: string[]): boolean {
+  if (/[\u0900-\u097F]/.test(transcript)) return true
+  const said = new Set(transcript.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])
+  return dishNames.some((n) => (n.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).some((w) => w.length >= 3 && !TASTE_STOP.has(w) && said.has(w)))
+}
+
+type PickedFn = { id: string; date: string; venue: string; guest: string | null; time: string | null }
+
+export function withPicked(text: string, picked: PickedFn | null, venueWords: Set<string>): string {
+  if (!picked) return text
+  const low = text.toLowerCase()
+  if ([...venueWords].some((w) => low.includes(w))) return text
+  return `${picked.venue} ${picked.guest ?? ''} ${text}`.replace(/\s+/g, ' ').trim()
+}
+
+async function recordTasting(db: Db, submissionId: string, userId: string | null, transcript: string,
+  mainVenue: string | null, venues: VenueRow[], day: string, recordedAt: string, pickedId: string | null = null) {
+  const log = (m: string) => console.log(`tasting ${submissionId}: ${m}`)
+  if (!FNB_KEY || !GEMINI_KEY || !transcript) { log('skipped, FNB_ANON_KEY or GEMINI_API_KEY missing'); return }
+  log(`started for ${day}, venue ${mainVenue ?? 'not known'}`)
+  const fns = await fnbDay(day)
+  if (!fns.length) { log(`no F&B functions with FP sent to kitchen on ${day}`); return }
+  const sectionOf = new Map<string, string>()
+  for (const f of fns) for (const d of f.dishes) if (!sectionOf.has(d.name)) sectionOf.set(d.name, d.section)
+  const dishNames = [...sectionOf.keys()]
+  if (!mentionsAnyDish(transcript, dishNames)) { log('no menu dish named'); return }
+  const ratings = await readTasting(db, transcript, dishNames, fns.map((f, i) => ({ ref: `F${i + 1}`, guest: f.guest, venue: f.venue, hall: f.hall, time: f.time })), submissionId, userId)
+  if (!ratings.length) { log('AI found no dish rating'); return }
+  const byId = new Map(venues.map((v) => [v.id, v.venue_name]))
+  const { data: me } = userId ? await db.from('app_users').select('name').eq('id', userId).maybeSingle() : { data: null }
+  const istMin = (() => { const d = new Date(Date.parse(recordedAt) + 5.5 * 3600_000); return d.getUTCHours() * 60 + d.getUTCMinutes() })()
+  const rows = new Map<string, Record<string, unknown>>()
+  for (const r of ratings) {
+    const said = r.venue_mentioned ? resolveVenue(r.venue_mentioned, venues) : null
+    const picked = (r.function_ref ? fns[Number(String(r.function_ref).replace(/\D/g, '')) - 1] ?? null : null)
+      ?? (pickedId && !r.venue_mentioned ? fns.find((f) => f.id === pickedId) ?? null : null)
+    const at = venueKey(said ? byId.get(said) : null) ?? venueKey(r.venue_mentioned) ?? picked?.venueKey ?? venueKey(mainVenue)
+    const dishVenues = [...new Set(fns.filter((f) => f.dishes.some((d) => d.name === r.dish)).map((f) => f.venueKey).filter(Boolean))] as string[]
+    const where = at ?? (dishVenues.length === 1 ? dishVenues[0] : null)
+    if (!where) { log(`${r.dish}: venue not known`); continue }
+    for (const t of tasteTargets(fns, r.dish, sectionOf.get(r.dish) ?? 'Extras', where, istMin, picked)) {
+      rows.set(`${t.fn.id}|${r.dish}|${t.stage}`, {
+        fnb_event_id: t.fn.id, event_date: t.fn.date, dish_name: r.dish, stage: t.stage, rating: r.rating,
+        note: r.rating === 'issue' ? (r.note ?? '').trim().slice(0, 300) || null : null,
+        rated_by: userId, rated_by_name: (me as { name?: string } | null)?.name ?? null, rated_at: new Date().toISOString(),
+      })
+    }
+  }
+  if (!rows.size) { log('no function matched'); return }
+  const { error } = await db.from('tasting_ratings').upsert([...rows.values()], { onConflict: 'fnb_event_id,dish_name,stage' })
+  if (error) console.error('saving tasting ratings failed', error.message)
+  else log(`saved ${rows.size} rating(s) on ${day}`)
+}
+
 type EditCtx = { editId: number; notice: EditNotice; oldHadIssues: boolean }
 async function notifyAfterSave(db: Db, submissionId: string, issues: ExtractedIssue[], edit?: EditCtx) {
 
@@ -753,9 +959,12 @@ async function processSubmission(db: Db, submissionId: string, actorId: string |
   const createdMs = Date.parse(claimed.created_at as string)
   const recordedAt = metaAt && !Number.isNaN(Date.parse(metaAt)) && Date.parse(metaAt) <= createdMs + 60_000
     && Date.parse(metaAt) >= createdMs - 7 * 86_400_000 ? metaAt : claimed.created_at as string
+  const rawPick = (claimed.transcription_meta as { tasting_fn?: PickedFn } | null)?.tasting_fn
+  const picked = rawPick && typeof rawPick.id === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(String(rawPick.date)) && typeof rawPick.venue === 'string' ? rawPick : null
   try {
 
-    const fixedText = fixVenueBrand(claimed.reviewed_transcript as string, await loadVenueWords(db))
+    const venueWords = await loadVenueWords(db)
+    const fixedText = fixVenueBrand(claimed.reviewed_transcript as string, venueWords)
     if (fixedText !== claimed.reviewed_transcript) {
       await db.from('submissions').update({ reviewed_transcript: fixedText }).eq('id', submissionId)
       claimed.reviewed_transcript = fixedText
@@ -763,7 +972,7 @@ async function processSubmission(db: Db, submissionId: string, actorId: string |
     const menu = await loadDishes(db)
     const said = findDishes(claimed.reviewed_transcript, menu)
     const [matched, { data: cats }, { data: venueRows }] = await Promise.all([
-      matchEvent(said.stripped || claimed.reviewed_transcript, null, recordedAt),
+      matchEvent(withPicked(said.stripped || claimed.reviewed_transcript, picked, venueWords), null, recordedAt),
       db.from('issue_categories').select('id, name, description').eq('is_active', true).order('sort_order'),
       db.from('venues').select('id, venue_name, aliases:venue_aliases(alias)').eq('is_active', true),
     ])
@@ -819,7 +1028,8 @@ async function processSubmission(db: Db, submissionId: string, actorId: string |
 
     const perIssue: { venue_id: string | null; event: Record<string, unknown> | null; match_status: string }[] =
       await Promise.all(issues.map(async (it) => {
-        const venueSaid = isDishWord(it.venue_mentioned, said.words) ? null : it.venue_mentioned
+        const named = isDishWord(it.venue_mentioned, said.words) ? null : it.venue_mentioned
+        const venueSaid = named && mainVenueId && BRAND_WORDS.has(norm(named)) ? null : named
         const place = resolveVenue(venueSaid, venues)
         if (place === mainVenueId || (!place && !venueSaid)) {
           return { venue_id: mainVenueId, event: ev, match_status: String(match.status ?? 'unknown') }
@@ -830,7 +1040,7 @@ async function processSubmission(db: Db, submissionId: string, actorId: string |
           return { venue_id: mainVenueId, event: ev, match_status: String(match.status ?? 'unknown') }
         }
         const e = (m?.status === 'matched' ? m.event : null) as Record<string, unknown> | null
-        const found = place ?? (e?.venue_id as string | undefined) ?? (m?.venue as { id?: string } | null)?.id ?? null
+        const found = (e?.venue_id as string | undefined) ?? place ?? (m?.venue as { id?: string } | null)?.id ?? null
         return { venue_id: found, event: e, match_status: String(m?.status ?? 'unknown') }
       }))
 
@@ -907,6 +1117,11 @@ async function processSubmission(db: Db, submissionId: string, actorId: string |
       },
     }).eq('id', submissionId)
     if (upErr) throw new Error(`Saving submission failed: ${upErr.message}`)
+    if (!calendarDown) {
+      inBackground(recordTasting(db, submissionId, (claimed.submitted_by as string) ?? null, claimed.reviewed_transcript as string,
+        picked?.venue ?? (mainVenueId ? venueName.get(mainVenueId) ?? null : null), venues,
+        picked?.date ?? savedDate ?? businessDayOf(recordedAt), recordedAt, picked?.id ?? null))
+    }
 
     let edit: EditCtx | undefined
     let current = true
@@ -1320,7 +1535,7 @@ Deno.serve(async (req) => {
     if (!me.roles.includes('admin')) return reply(origin, 403, { error: 'Only an admin can do this.' })
     const to = waNumber(String(body.to ?? ''))
     if (!to) return reply(origin, 400, { error: 'Enter a valid 10-digit Indian mobile number.' })
-    const r = await whapiSend(to, '✅ Test from Ambria food review: serious-issue alerts will arrive on this number.')
+    const r = await whapiSend(to, '✅ Test from Ambria Awaaz: serious-issue alerts will arrive on this number.')
     return reply(origin, r.ok ? 200 : 502, r.ok ? { ok: true } : { error: r.error })
   }
 

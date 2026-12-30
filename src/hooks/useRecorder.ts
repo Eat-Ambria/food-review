@@ -22,7 +22,7 @@ function pickMimeType(): string | undefined {
 
 export interface Recording { blob: Blob; mimeType: string; durationSec: number }
 
-export function useRecorder(maxSeconds: number, onLeftBehind?: (r: Recording) => void) {
+export function useRecorder(maxSeconds: number, onLeftBehind?: (r: Recording) => void, warmMs = 0) {
   const leftBehindRef = useRef(onLeftBehind)
   leftBehindRef.current = onLeftBehind
   const mountedRef = useRef(true)
@@ -39,15 +39,19 @@ export function useRecorder(maxSeconds: number, onLeftBehind?: (r: Recording) =>
   const startedAtRef = useRef(0)
   const rafRef = useRef(0)
   const audioCtxRef = useRef<AudioContext | null>(null)
+  const warmTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
-  const cleanup = useCallback(() => {
+  const cleanup = useCallback((keep = false) => {
     cancelAnimationFrame(rafRef.current)
-    streamRef.current?.getTracks().forEach((t) => t.stop())
-    streamRef.current = null
+    clearTimeout(warmTimerRef.current)
+    const stream = streamRef.current
+    const release = () => { stream?.getTracks().forEach((t) => t.stop()); if (streamRef.current === stream) streamRef.current = null }
+    if (keep && warmMs > 0 && stream) warmTimerRef.current = setTimeout(release, warmMs)
+    else release()
     void audioCtxRef.current?.close().catch(() => {})
     audioCtxRef.current = null
     setLevel(0)
-  }, [])
+  }, [warmMs])
 
   const stop = useCallback(() => {
     const rec = recorderRef.current
@@ -59,10 +63,12 @@ export function useRecorder(maxSeconds: number, onLeftBehind?: (r: Recording) =>
     if (!window.isSecureContext) { setError('insecure'); return }
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') { setError('unsupported'); return }
 
-    setStatus('requesting')
+    clearTimeout(warmTimerRef.current)
+    const warm = streamRef.current?.getAudioTracks().some((t) => t.readyState === 'live') ? streamRef.current : null
+    if (!warm) setStatus('requesting')
     let stream: MediaStream
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
+      stream = warm ?? await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       })
       if (!mountedRef.current) { stream.getTracks().forEach((t) => t.stop()); return }
@@ -93,14 +99,22 @@ export function useRecorder(maxSeconds: number, onLeftBehind?: (r: Recording) =>
       const durationSec = Math.min((performance.now() - startedAtRef.current) / 1000, maxSeconds)
       const type = rec.mimeType || mimeType || 'audio/webm'
       const blob = new Blob(chunksRef.current, { type })
-      cleanup()
+      cleanup(true)
       if (blob.size === 0) { setError('failed'); setStatus('idle'); return }
       setRecording({ blob, mimeType: type, durationSec })
       setElapsed(durationSec)
       setStatus('stopped')
     }
 
-    stream.getAudioTracks()[0]?.addEventListener('ended', () => stop())
+    if (!warm) stream.getAudioTracks()[0]?.addEventListener('ended', () => stop())
+
+    startedAtRef.current = performance.now()
+    setElapsed(0)
+    setRecording(null)
+    rec.start(1000)
+    clearTimeout(stopTimerRef.current)
+    stopTimerRef.current = setTimeout(() => stop(), maxSeconds * 1000 + 250)
+    setStatus('recording')
 
     try {
       const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
@@ -131,14 +145,6 @@ export function useRecorder(maxSeconds: number, onLeftBehind?: (r: Recording) =>
       }
       rafRef.current = requestAnimationFrame(tick)
     }
-
-    startedAtRef.current = performance.now()
-    setElapsed(0)
-    setRecording(null)
-    rec.start(1000)
-    clearTimeout(stopTimerRef.current)
-    stopTimerRef.current = setTimeout(() => stop(), maxSeconds * 1000 + 250)
-    setStatus('recording')
   }, [cleanup, maxSeconds, stop])
 
   const discard = useCallback(() => {

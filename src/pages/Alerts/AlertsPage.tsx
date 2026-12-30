@@ -1,40 +1,28 @@
-// Admin page to manage the serious-issue keywords and see who gets the WhatsApp alerts.
+// Admin page to manage the serious-issue keywords and the food tasting rating words.
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
-import { listUsers } from '../../services/userAdminService'
 import { listVenues } from '../../services/venueService'
-import { matchKeywords, placeNames, placesContaining } from '../../utils/seriousMatch'
-import type { ManagedUser } from '../../types/users'
-import { rolesOf } from '../../types/auth'
+import { placeNames, placesContaining } from '../../utils/seriousMatch'
 import { Button } from '../../components/ui/Button'
 import { inputClass } from '../../components/ui/Field'
 import { Alert, Card, PageHeader, SectionHeader } from '../../components/ui/Layout'
 import { Icon } from '../../components/Icon'
-import { personName } from '../../utils/personName'
+import { TastingWordsCard } from './TastingWordsCard'
 
 interface Keyword { id: string; keyword: string }
 
 const SUGGESTIONS = ['food poisoning', 'ulti', 'aag', 'injury']
 
-const usableNumber = (m: string | null) => {
-  const d = (m ?? '').replace(/\D/g, '')
-  return (d.length === 10 && /^[6-9]/.test(d)) || (d.length === 12 && d.startsWith('91')) || (d.length === 11 && d.startsWith('0'))
-}
-
 export function AlertsPage() {
   const [keywords, setKeywords] = useState<Keyword[]>([])
-  const [pocs, setPocs] = useState<ManagedUser[]>([])
   const [newKw, setNewKw] = useState('')
   const [places, setPlaces] = useState<string[]>([])
-  const [sample, setSample] = useState('')
   const [error, setError] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     const { data, error: e } = await supabase.from('alert_keywords').select('id, keyword').order('created_at')
     if (e) setError('Could not load keywords. ' + e.message)
     else setKeywords((data ?? []) as Keyword[])
-    try { setPocs((await listUsers()).filter((u) => u.is_active && rolesOf(u).includes('poc'))) } catch { }
     try { setPlaces(placeNames(await listVenues(true))) } catch { }
   }, [])
   useEffect(() => { void load() }, [load])
@@ -58,9 +46,6 @@ export function AlertsPage() {
   const clashes = keywords.map((k) => ({ k, in: placesContaining(k.keyword, places) })).filter((c) => c.in.length > 0)
   const clashOf = new Map(clashes.map((c) => [c.k.id, c.in]))
   const newClash = placesContaining(newKw, places)
-  const found = sample.trim() ? matchKeywords(keywords.map((k) => k.keyword), [sample], places) : []
-  const withNumber = pocs.filter((p) => usableNumber(p.mobile_number))
-  const withoutNumber = pocs.filter((p) => !usableNumber(p.mobile_number))
 
   return (
     <div className="mx-auto max-w-4xl">
@@ -116,43 +101,7 @@ export function AlertsPage() {
           )}
         </Card>
 
-        <Card as="section" className="p-5 md:p-6">
-          <SectionHeader title="Test a sentence" description="Type what staff might say to see which keywords it would catch. The AI also checks that it is really about food, so a match here is not always an alert." />
-          <textarea value={sample} onChange={(e) => setSample(e.target.value)} rows={2} maxLength={500} aria-label="Sentence to test"
-            placeholder="e.g. Glass House mein dal mein kaanch mila" className={inputClass('md', 'mt-4 h-auto! w-full resize-none py-2.5')} />
-          {sample.trim() && (
-            <p className="mt-2 text-sm">
-              {found.length
-                ? <>Would catch: {found.map((k) => <b key={k} className="mr-1.5 text-danger">{k}</b>)}</>
-                : <span className="text-muted">No keyword caught.</span>}
-            </p>
-          )}
-        </Card>
-
-        <Card as="section" className="p-5 md:p-6">
-          <SectionHeader title="Who gets the WhatsApp" description="Every active POC with a mobile number (not the person who recorded it)." />
-          {pocs.length === 0 ? (
-            <p className="mt-4 text-sm text-muted">No POCs yet. Give users the POC role under <Link to="/admin/users" className="font-semibold text-ink underline underline-offset-2">Users</Link>.</p>
-          ) : (
-            <ul className="mt-4 divide-y divide-line overflow-hidden rounded-lg border border-line">
-              {[...withNumber, ...withoutNumber].map((p) => {
-                const ok = usableNumber(p.mobile_number)
-                return (
-                  <li key={p.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm">
-                    <span className="flex min-w-0 items-center gap-2.5">
-                      <Icon name={ok ? 'checkCircle' : 'alert'} className={`size-4 shrink-0 ${ok ? 'text-ok' : 'text-warn'}`} />
-                      <span className="truncate font-semibold">{personName(p.name)}</span>
-                    </span>
-                    <span className={`shrink-0 text-xs tabular-nums ${ok ? 'text-muted' : 'font-semibold text-warn'}`}>{ok ? p.mobile_number : 'No mobile number'}</span>
-                  </li>
-                )
-              })}
-            </ul>
-          )}
-          {withoutNumber.length > 0 && (
-            <p className="mt-3 text-xs text-muted">Add the missing numbers under <Link to="/admin/users" className="font-semibold text-ink underline underline-offset-2">Users</Link>, then Edit.</p>
-          )}
-        </Card>
+        <TastingWordsCard />
 
       </div>
     </div>

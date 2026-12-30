@@ -60,7 +60,7 @@ Deno.serve(async (req) => {
 
   const { data: me } = await db.from('app_users').select('id, role, roles, is_active').eq('id', caller.user.id).maybeSingle()
   const myRoles: string[] = me?.roles ?? (me?.role ? [me.role] : [])
-  if (!me?.is_active || !myRoles.some((r) => r === 'recorder' || r === 'admin')) {
+  if (!me?.is_active || !myRoles.some((r) => r === 'recorder' || r === 'admin' || r === 'poc')) {
     return reply(origin, 403, { error: 'You are not allowed to record issues.', retryable: false })
   }
 

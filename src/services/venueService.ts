@@ -73,3 +73,37 @@ export async function importFromCalendar(categories: CalendarCategory[]): Promis
   }
   return { created, updated }
 }
+
+export interface VenueSpot { id: string; venue_name: string; latitude: number | null; longitude: number | null; radius_m: number; aliases: string[] }
+
+export async function listVenueSpots(): Promise<VenueSpot[]> {
+  const { data, error } = await supabase.from('venues')
+    .select('id, venue_name, latitude, longitude, radius_m, aliases:venue_aliases(alias)').eq('is_active', true)
+  if (error) return []
+  return (data ?? []).map((v) => ({
+    id: v.id as string, venue_name: v.venue_name as string, latitude: v.latitude as number | null, longitude: v.longitude as number | null,
+    radius_m: (v.radius_m as number | null) ?? 150, aliases: ((v.aliases as { alias: string }[] | null) ?? []).map((a) => a.alias),
+  }))
+}
+
+export function parseCoords(text: string): { lat: number; lng: number } | null {
+  const dms = [...text.matchAll(/(\d{1,3})\s*°\s*(\d{1,2})\s*['′]\s*(\d{1,2}(?:\.\d+)?)\s*(?:["″]|'')?\s*([NSEW])/gi)]
+  if (dms.length === 2) {
+    const deg = (x: RegExpMatchArray) => (Number(x[1]) + Number(x[2]) / 60 + Number(x[3]) / 3600) * (/[SW]/i.test(x[4]) ? -1 : 1)
+    const ns = dms.find((x) => /[NS]/i.test(x[4]))
+    const ew = dms.find((x) => /[EW]/i.test(x[4]))
+    if (ns && ew) return { lat: Math.round(deg(ns) * 1e6) / 1e6, lng: Math.round(deg(ew) * 1e6) / 1e6 }
+  }
+  const m = text.match(/(-?\d{1,2}(?:\.\d+)?)\s*°?\s*([NS])?\s*[, ]\s*(-?\d{1,3}(?:\.\d+)?)\s*°?\s*([EW])?/i)
+  if (!m) return null
+  const lat = Number(m[1]) * (/s/i.test(m[2] ?? '') ? -1 : 1)
+  const lng = Number(m[3]) * (/w/i.test(m[4] ?? '') ? -1 : 1)
+  return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null
+}
+
+export async function saveVenueSpot(id: string, spot: { lat: number; lng: number } | null, radius: number): Promise<void> {
+  const { data, error } = await supabase.from('venues')
+    .update({ latitude: spot?.lat ?? null, longitude: spot?.lng ?? null, radius_m: Math.round(Math.min(5000, Math.max(20, radius))) }).eq('id', id).select('id')
+  if (error) throw new Error(/latitude|radius_m/.test(error.message) ? 'Run migration 46 first to save venue locations.' : 'Could not save the location. ' + error.message)
+  if (!data?.length) throw new Error('Not saved. Only an admin can change a venue location.')
+}

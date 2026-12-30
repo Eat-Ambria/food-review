@@ -15,6 +15,7 @@ import { AdminDashboardPage } from './pages/AdminDashboard/AdminDashboardPage'
 import { AlertsPage } from './pages/Alerts/AlertsPage'
 import { CorrectionsPage } from './pages/Corrections/CorrectionsPage'
 import { DeletionLogPage } from './pages/DeletionLog/DeletionLogPage'
+import { TastingPage } from './pages/Tasting/TastingPage'
 import { OfflineBanner } from './components/OfflineBanner'
 import { UpdateNotice } from './components/UpdateNotice'
 import { PullToRefresh } from './components/PullToRefresh'
@@ -45,6 +46,7 @@ export default function App() {
               </RequireAuth>} />
             <Route path="/issues" element={<RequireAuth roles={['recorder', 'poc', 'admin']}><IssuesPage /></RequireAuth>} />
             <Route path="/my-submissions" element={<RequireAuth roles={['recorder', 'admin']}><MySubmissionsPage /></RequireAuth>} />
+            <Route path="/tasting" element={<RequireAuth roles={['poc', 'admin']}><TastingPage /></RequireAuth>} />
             <Route path="/poc" element={<Navigate to="/issues" replace />} />
             <Route path="/admin" element={
               <RequireAuth roles={['admin']}>

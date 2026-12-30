@@ -16,15 +16,19 @@ export interface OutboxItem {
   transcript?: string
   transcriptionState?: TranscriptionState
   transcriptionMeta?: Record<string, unknown>
+  tasting?: PickedFunction
   attempts: number
   nextTryAt?: string
   serverWait?: boolean
   lastError?: string
 }
 
+export interface PickedFunction { id: string; date: string; venue: string; guest: string | null; time: string | null }
+
 export type OutboxNotice =
   | { kind: 'sent'; result: SubmitResult }
   | { kind: 'changed' }
+  | { kind: 'heard'; text: string; tasting: PickedFunction }
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -117,6 +121,7 @@ async function sendOne(item: OutboxItem): Promise<void> {
       const res = await transcribe(current.blob, current.clientSubmissionId, () => { }, current.transcriptionState ?? null)
       current = { ...current, transcript: res.text, transcriptionMeta: res.meta, transcriptionState: undefined }
       await keep(current)
+      if (current.tasting) notify({ kind: 'heard', text: res.text, tasting: current.tasting })
     } catch (e) {
       const err = e instanceof TranscriptionError ? e : new TranscriptionError('Transcription failed.', true, null)
       const heard = (err.partial?.results ?? []).filter(Boolean).map((r) => r!.text).join(' ').replace(/\s+/g, ' ').trim()
@@ -144,7 +149,7 @@ async function sendOne(item: OutboxItem): Promise<void> {
       durationSec: current.durationSec,
       reviewedTranscript: current.transcript!,
       rawTranscript: current.transcript === NO_WORDS ? null : current.transcript!,
-      transcriptionMeta: current.transcriptionMeta,
+      transcriptionMeta: current.tasting ? { ...(current.transcriptionMeta ?? {}), tasting_fn: current.tasting } : current.transcriptionMeta,
       allowDuplicate: true,
       recordedAt: current.createdAt,
     })

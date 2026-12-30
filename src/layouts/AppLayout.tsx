@@ -16,6 +16,7 @@ const WORK: NavItem[] = [
   { to: '/record', label: 'Record', icon: 'mic', roles: ['recorder', 'admin'] },
   { to: '/my-submissions', label: 'My Submissions', short: 'Sent', icon: 'layers', roles: ['recorder', 'admin'] },
   { to: '/issues', label: 'Issues', icon: 'calendarCheck', roles: ['recorder', 'poc', 'admin'] },
+  { to: '/tasting', label: 'Food tasting', short: 'Tasting', icon: 'utensils', roles: ['poc', 'admin'] },
 ]
 const ADMIN: NavItem[] = [
   { to: '/admin', label: 'Dashboard', icon: 'grid', roles: ['admin'] },
