@@ -56,7 +56,7 @@ function Brand() {
       </span>
       <div className="leading-none">
         <p className="brand-word font-serif text-[2rem] tracking-[-0.01em] text-white">Ambria</p>
-        <p className="brand-sub mt-1.5 pl-0.5 text-[13px] tracking-wide text-white/70">Awaaj</p>
+        <p className="brand-sub mt-1.5 pl-0.5 text-[13px] tracking-wide text-white/70">Awaaz</p>
       </div>
     </div>
   )
@@ -248,7 +248,7 @@ export function AppLayout() {
             )}
             <Mark className="size-7 shrink-0" />
             <p className="font-serif text-xl leading-none">Ambria</p>
-            <span className="truncate text-xs font-medium text-white/50">Awaaj</span>
+            <span className="truncate text-xs font-medium text-white/50">Awaaz</span>
           </div>
           <div className="flex items-center gap-1 pr-1">
             {isPoc && !wide && <NotificationBell userId={user.id} tone="dark" />}
